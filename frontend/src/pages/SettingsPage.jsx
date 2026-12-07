@@ -23,9 +23,9 @@ export default function SettingsPage() {
     const [smsForm, setSmsForm] = useState({
         smsEnabled: true,
         smsBaseUrl: 'https://smslenz.lk/api',
-        smsUserId: '2966',
-        smsApiKey: '1e77381a-9f2d-4e9d-84a2-eb0541e94a56',
-        smsSenderId: 'SMSlenzDEMO',
+        smsUserId: '',
+        smsApiKey: '',
+        smsSenderId: '',
     });
 
     const [formData, setFormData] = useState({
@@ -67,9 +67,9 @@ export default function SettingsPage() {
             setSmsForm({
                 smsEnabled: s.smsEnabled !== false,
                 smsBaseUrl: s.smsBaseUrl || 'https://smslenz.lk/api',
-                smsUserId: s.smsUserId || '2966',
+                smsUserId: s.smsUserId || '',
                 smsApiKey: s.smsApiKey || '',
-                smsSenderId: s.smsSenderId || 'SMSlenzDEMO',
+                smsSenderId: s.smsSenderId || '',
             });
         }
     }, [smsSettingsRes]);

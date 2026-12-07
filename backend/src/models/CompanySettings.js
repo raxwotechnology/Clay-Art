@@ -13,9 +13,9 @@ const companySettingsSchema = new mongoose.Schema({
     systemSubtitle: { type: String, default: 'Smart hardware inventory, POS, and financial management.', trim: true },
     smsEnabled: { type: Boolean, default: true },
     smsBaseUrl: { type: String, default: 'https://smslenz.lk/api', trim: true },
-    smsUserId: { type: String, default: '2966', trim: true, select: false },
-    smsApiKey: { type: String, default: '1e77381a-9f2d-4e9d-84a2-eb0541e94a56', trim: true, select: false },
-    smsSenderId: { type: String, default: 'SMSlenzDEMO', trim: true }
+    smsUserId: { type: String, default: '', trim: true, select: false },
+    smsApiKey: { type: String, default: '', trim: true, select: false },
+    smsSenderId: { type: String, default: '', trim: true }
 }, { timestamps: true });
 
 const CompanySettings = mongoose.model('CompanySettings', companySettingsSchema);
