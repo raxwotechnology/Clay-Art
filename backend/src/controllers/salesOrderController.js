@@ -200,83 +200,106 @@ export const createSalesOrder = asyncHandler(async (req, res) => {
                     createdBy: req.user._id,
                     session,
                 });
-                
-                // Fetch Payment model dynamically to avoid circular dependencies if any
-                const Payment = (await import('../models/Payment.js')).default;
-                const PosSession = (await import('../models/PosSession.js')).default;
-                const BankAccount = (await import('../models/BankAccount.js')).default;
 
                 const payMethod = order.paymentMethod || 'cash';
 
-                // Update BankAccount balance (for card, bank_transfer, cash)
-                let receivingAccountId = order.bankAccountId;
-                if (!receivingAccountId) {
-                    const defaultAcc = await BankAccount.findOne({ category: 'received', isActive: true }).session(session);
-                    if (defaultAcc) receivingAccountId = defaultAcc._id;
-                }
+                // SPECIAL HANDLING FOR CREDIT PAYMENT (Customer buys on credit/loan)
+                if (payMethod === 'credit_payment') {
+                    // For credit payment, invoice remains unpaid - customer owes this amount
+                    // This increases their currentBalance and decreases availableCredit
+                    invoice.paymentMethod = 'credit_payment';
+                    invoice.paymentStatus = 'unpaid';
+                    invoice.balanceDue = invoice.grandTotal;
+                    invoice.amountPaid = 0;
+                    await invoice.save({ session });
 
-                if (receivingAccountId) {
-                    const accDoc = await BankAccount.findById(receivingAccountId).session(session);
-                    if (accDoc) {
-                        accDoc.currentBalance = +(accDoc.currentBalance + invoice.grandTotal).toFixed(2);
-                        await accDoc.save({ session });
-                    }
-                }
-                
-                const payment = new Payment({
-                    direction: 'received',
-                    customerId: order.customerId,
-                    partyName: order.customerSnapshot.name,
-                    amount: invoice.grandTotal,
-                    method: payMethod,
-                    bankAccountId: receivingAccountId,
-                    transactionReference: order.transactionReference,
-                    bankName: order.bankName,
-                    chequeNumber: order.chequeNumber,
-                    chequeDate: order.chequeDate,
-                    allocations: [{
-                        documentType: 'invoice',
-                        documentId: invoice._id,
-                        documentNumber: invoice.invoiceNumber,
-                        amount: invoice.grandTotal
-                    }],
-                    status: 'cleared',
-                    receivedBy: req.user._id,
-                    createdBy: req.user._id
-                });
-                await payment.save({ session });
-                
-                // Update Invoice payment status & method details
-                invoice.amountPaid = invoice.grandTotal;
-                invoice.balanceDue = 0;
-                invoice.paymentStatus = 'paid';
-                invoice.fullyPaidAt = new Date();
-                invoice.paymentMethod = payMethod;
-                invoice.transactionReference = order.transactionReference;
-                invoice.bankName = order.bankName;
-                invoice.chequeNumber = order.chequeNumber;
-                invoice.chequeDate = order.chequeDate;
-                invoice.bankAccountId = receivingAccountId;
-                invoice.cashReceived = payMethod === 'cash' ? (order.cashReceived || invoice.grandTotal) : invoice.grandTotal;
-                invoice.changeReturned = payMethod === 'cash' ? (order.changeReturned || 0) : 0;
-                await invoice.save({ session });
+                    // Recalculate customer credit balance (will increase currentBalance)
+                    await updateCustomerBalance(order.customerId, session);
 
-                // Recalculate customer credit balance to reflect payment
-                await updateCustomerBalance(order.customerId, session);
-                
-                // Update PosSession totals
-                const activeSession = await PosSession.findOne({ userId: req.user._id, status: 'open' }).session(session);
-                if (activeSession) {
-                    if (payMethod === 'cash') {
-                        activeSession.cashSales = (activeSession.cashSales || 0) + invoice.grandTotal;
-                    } else if (payMethod === 'card') {
-                        activeSession.cardSales = (activeSession.cardSales || 0) + invoice.grandTotal;
-                    } else if (payMethod === 'bank_transfer') {
-                        activeSession.bankSales = (activeSession.bankSales || 0) + invoice.grandTotal;
-                    } else if (payMethod === 'cheque') {
-                        activeSession.chequeSales = (activeSession.chequeSales || 0) + invoice.grandTotal;
+                    // Update PosSession totals for credit sales
+                    const PosSession = (await import('../models/PosSession.js')).default;
+                    const activeSession = await PosSession.findOne({ userId: req.user._id, status: 'open' }).session(session);
+                    if (activeSession) {
+                        activeSession.creditSales = (activeSession.creditSales || 0) + invoice.grandTotal;
+                        await activeSession.save({ session });
                     }
-                    await activeSession.save({ session });
+                } else {
+                    // STANDARD PAYMENT HANDLING (cash, card, bank_transfer, cheque)
+                    // Fetch Payment model dynamically to avoid circular dependencies if any
+                    const Payment = (await import('../models/Payment.js')).default;
+                    const PosSession = (await import('../models/PosSession.js')).default;
+                    const BankAccount = (await import('../models/BankAccount.js')).default;
+
+                    // Update BankAccount balance (for card, bank_transfer, cash)
+                    let receivingAccountId = order.bankAccountId;
+                    if (!receivingAccountId) {
+                        const defaultAcc = await BankAccount.findOne({ category: 'received', isActive: true }).session(session);
+                        if (defaultAcc) receivingAccountId = defaultAcc._id;
+                    }
+
+                    if (receivingAccountId) {
+                        const accDoc = await BankAccount.findById(receivingAccountId).session(session);
+                        if (accDoc) {
+                            accDoc.currentBalance = +(accDoc.currentBalance + invoice.grandTotal).toFixed(2);
+                            await accDoc.save({ session });
+                        }
+                    }
+
+                    const payment = new Payment({
+                        direction: 'received',
+                        customerId: order.customerId,
+                        partyName: order.customerSnapshot.name,
+                        amount: invoice.grandTotal,
+                        method: payMethod,
+                        bankAccountId: receivingAccountId,
+                        transactionReference: order.transactionReference,
+                        bankName: order.bankName,
+                        chequeNumber: order.chequeNumber,
+                        chequeDate: order.chequeDate,
+                        allocations: [{
+                            documentType: 'invoice',
+                            documentId: invoice._id,
+                            documentNumber: invoice.invoiceNumber,
+                            amount: invoice.grandTotal
+                        }],
+                        status: 'cleared',
+                        receivedBy: req.user._id,
+                        createdBy: req.user._id
+                    });
+                    await payment.save({ session });
+
+                    // Update Invoice payment status & method details
+                    invoice.amountPaid = invoice.grandTotal;
+                    invoice.balanceDue = 0;
+                    invoice.paymentStatus = 'paid';
+                    invoice.fullyPaidAt = new Date();
+                    invoice.paymentMethod = payMethod;
+                    invoice.transactionReference = order.transactionReference;
+                    invoice.bankName = order.bankName;
+                    invoice.chequeNumber = order.chequeNumber;
+                    invoice.chequeDate = order.chequeDate;
+                    invoice.bankAccountId = receivingAccountId;
+                    invoice.cashReceived = payMethod === 'cash' ? (order.cashReceived || invoice.grandTotal) : invoice.grandTotal;
+                    invoice.changeReturned = payMethod === 'cash' ? (order.changeReturned || 0) : 0;
+                    await invoice.save({ session });
+
+                    // Recalculate customer credit balance to reflect payment
+                    await updateCustomerBalance(order.customerId, session);
+
+                    // Update PosSession totals
+                    const activeSession = await PosSession.findOne({ userId: req.user._id, status: 'open' }).session(session);
+                    if (activeSession) {
+                        if (payMethod === 'cash') {
+                            activeSession.cashSales = (activeSession.cashSales || 0) + invoice.grandTotal;
+                        } else if (payMethod === 'card') {
+                            activeSession.cardSales = (activeSession.cardSales || 0) + invoice.grandTotal;
+                        } else if (payMethod === 'bank_transfer') {
+                            activeSession.bankSales = (activeSession.bankSales || 0) + invoice.grandTotal;
+                        } else if (payMethod === 'cheque') {
+                            activeSession.chequeSales = (activeSession.chequeSales || 0) + invoice.grandTotal;
+                        }
+                        await activeSession.save({ session });
+                    }
                 }
             }
         });

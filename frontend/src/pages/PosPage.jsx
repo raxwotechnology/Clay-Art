@@ -5,7 +5,7 @@ import {
     Search, Plus, Minus, Trash2, ShoppingCart, Save, X,
     Package, AlertCircle, UserPlus, PackagePlus, CreditCard,
     CheckCircle, ArrowLeft, LayoutGrid, Landmark, Banknote, FileText,
-    Printer, MessageSquare, Phone
+    Printer, MessageSquare, Phone, Wallet
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -30,6 +30,8 @@ import ThermalReceipt from '../components/print/ThermalReceipt';
 import api from '../api/axios';
 import { useCompanySettings } from '../features/settings/useSettings';
 import { settingsApi } from '../features/settings/settingsApi';
+import { invoicesApi } from '../features/invoices/invoicesApi';
+import { paymentsApi } from '../features/payments/paymentsApi';
 
 import { useAuthStore } from '../store/authStore';
 import { useMobile } from '../hooks/useMobile';
@@ -66,7 +68,7 @@ export default function PosPage() {
     const [isCalculatorModalOpen, setIsCalculatorModalOpen] = useState(false);
     const [calculatorCashReceived, setCalculatorCashReceived] = useState('');
     const [calculatorChangeReturned, setCalculatorChangeReturned] = useState(0);
-    const [posPaymentMethod, setPosPaymentMethod] = useState('cash'); // 'cash' | 'card' | 'bank_transfer' | 'cheque'
+    const [posPaymentMethod, setPosPaymentMethod] = useState('cash'); // 'cash' | 'card' | 'bank_transfer' | 'cheque' | 'credit_payment'
     const [posBankAccountId, setPosBankAccountId] = useState('');
     const [posTransactionRef, setPosTransactionRef] = useState('');
     const [posBankName, setPosBankName] = useState('');
@@ -74,6 +76,22 @@ export default function PosPage() {
     const [posChequeDate, setPosChequeDate] = useState(new Date().toISOString().split('T')[0]);
     const [receiptDelivery, setReceiptDelivery] = useState('print'); // 'print' | 'sms' | 'both'
     const [checkoutSmsPhone, setCheckoutSmsPhone] = useState('');
+
+    // Outstanding Debt Modals
+    const [isOutstandingDebtsModalOpen, setIsOutstandingDebtsModalOpen] = useState(false);
+    const [isDebtPaymentModalOpen, setIsDebtPaymentModalOpen] = useState(false);
+    const [debtPaymentAmount, setDebtPaymentAmount] = useState('');
+    const [debtPaymentMethod, setDebtPaymentMethod] = useState('cash');
+    const [debtBankAccountId, setDebtBankAccountId] = useState('');
+    const [debtTransactionRef, setDebtTransactionRef] = useState('');
+    const [debtBankName, setDebtBankName] = useState('');
+    const [debtChequeNumber, setDebtChequeNumber] = useState('');
+    const [debtChequeDate, setDebtChequeDate] = useState(new Date().toISOString().split('T')[0]);
+
+    // Checkout Debt Settlement Options
+    const [settleDebtOption, setSettleDebtOption] = useState('none'); // 'none' | 'full' | 'partial'
+    const [checkoutDebtAmount, setCheckoutDebtAmount] = useState('');
+    const [debtPaymentFromCheckout, setDebtPaymentFromCheckout] = useState(false);
 
     const isValidSmsPhone = (raw) => {
         if (!raw) return false;
@@ -97,6 +115,16 @@ export default function PosPage() {
         queryFn: async () => (await api.get('/bank-accounts')).data
     });
     const bankAccounts = bankAccountsData?.data || [];
+
+    // Fetch customer outstanding debts when customer is selected
+    const { data: outstandingDebtsData, refetch: refetchOutstandingDebts, isLoading: isLoadingDebts, error: debtsError } = useQuery({
+        queryKey: ['customer-outstanding-debts', customerId],
+        queryFn: () => invoicesApi.getCustomerOutstandingDebts(customerId),
+        enabled: !!customerId,
+        retry: false,
+    });
+    const outstandingDebts = outstandingDebtsData?.data;
+
     const { data: warehousesData } = useWarehouses({ isActive: true });
     const { data: customersData } = useQuery({
         queryKey: ['customers', 'active'],
@@ -319,6 +347,18 @@ export default function PosPage() {
 
     const fmt = (n) => new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', minimumFractionDigits: 2 }).format(n || 0);
 
+    // Update cash received when debt settlement option changes
+    useEffect(() => {
+        if (posPaymentMethod === 'cash') {
+            const debtAmount = settleDebtOption === 'full'
+                ? (outstandingDebts?.summary?.totalOutstanding || 0)
+                : (settleDebtOption === 'partial' ? (parseFloat(checkoutDebtAmount) || 0) : 0);
+            const totalPayable = totals.grandTotal + debtAmount;
+            setCalculatorCashReceived(totalPayable.toString());
+            setCalculatorChangeReturned(0);
+        }
+    }, [settleDebtOption, checkoutDebtAmount, outstandingDebts?.summary?.totalOutstanding, totals.grandTotal, posPaymentMethod]);
+
     const handleCheckout = async (saveAsDraft = false, paymentInfo = null) => {
         let finalCustomerId = customerId;
         const enteredPhone = (paymentInfo?.smsPhone || customerPhone || '').trim();
@@ -329,8 +369,10 @@ export default function PosPage() {
             if (cart.length === 0) { toast.error('Cart is empty'); return; }
             if (!activeSession) { toast.error('You must open the cash register first'); setIsSessionModalOpen(true); return; }
 
-            setCalculatorCashReceived(totals.grandTotal.toString());
-            setCalculatorChangeReturned(0);
+            // Reset debt settlement options when opening modal
+            setSettleDebtOption('none');
+            setCheckoutDebtAmount('');
+
             const defaultPhone = (customerPhone || selectedCustomer?.primaryContact?.phone || '').trim();
             setCheckoutSmsPhone(defaultPhone);
             setIsCalculatorModalOpen(true);
@@ -377,8 +419,41 @@ export default function PosPage() {
         if (cart.length === 0) { toast.error('Cart is empty'); return; }
         if (!activeSession) { toast.error('You must open the cash register first'); setIsSessionModalOpen(true); return; }
 
+        // Process debt settlement first if selected
+        let debtPaymentResult = null;
+        if (settleDebtOption !== 'none' && !saveAsDraft) {
+            const debtAmount = settleDebtOption === 'full'
+                ? outstandingDebts?.summary?.totalOutstanding
+                : parseFloat(checkoutDebtAmount);
+
+            if (debtAmount && debtAmount > 0) {
+                try {
+                    debtPaymentResult = await paymentsApi.recordCustomerDebtPayment({
+                        customerId: finalCustomerId,
+                        amount: debtAmount,
+                        method: paymentInfo?.method || 'cash',
+                        bankAccountId: paymentInfo?.bankAccountId,
+                        transactionReference: paymentInfo?.transactionReference,
+                        bankName: paymentInfo?.bankName,
+                        chequeNumber: paymentInfo?.chequeNumber,
+                        chequeDate: paymentInfo?.chequeDate,
+                    });
+                    toast.success(`Debt payment of ${fmt(debtAmount)} recorded successfully`);
+                    // Refresh outstanding debts after payment
+                    refetchOutstandingDebts();
+                } catch (error) {
+                    toast.error(error.response?.data?.message || 'Failed to record debt payment');
+                    return;
+                }
+            }
+        }
+
         const isCash = !paymentInfo || paymentInfo.method === 'cash';
-        const cashAmt = isCash ? (paymentInfo?.cashReceived || totals.grandTotal) : totals.grandTotal;
+        const debtAmount = settleDebtOption === 'full'
+            ? (outstandingDebts?.summary?.totalOutstanding || 0)
+            : (settleDebtOption === 'partial' ? (parseFloat(checkoutDebtAmount) || 0) : 0);
+        const totalPayable = totals.grandTotal + (isCash ? debtAmount : 0);
+        const cashAmt = isCash ? (paymentInfo?.cashReceived || totalPayable) : totals.grandTotal;
         const changeAmt = isCash ? (paymentInfo?.changeReturned || 0) : 0;
         const deliveryMode = paymentInfo?.receiptDelivery || 'print';
 
@@ -457,6 +532,9 @@ export default function PosPage() {
             }
         } catch (err) {
             console.error('Checkout failed:', err);
+            console.error('Error response:', err.response?.data);
+            const errorMsg = err.response?.data?.message || err.response?.data?.error || err.message || 'Checkout failed';
+            toast.error(errorMsg);
         }
     };
 
@@ -923,12 +1001,121 @@ export default function PosPage() {
                         </div>
                     </div>
 
+                    {/* Outstanding Debt Settlement Section */}
+                    {customerId && (
+                        <div>
+                            {isLoadingDebts ? (
+                                <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 text-center text-xs text-gray-500">
+                                    Checking outstanding debt...
+                                </div>
+                            ) : debtsError ? (
+                                <div className="bg-red-50 border border-red-200 rounded-xl p-3.5 text-center">
+                                    <span className="text-xs font-semibold text-red-700">Error loading debt data</span>
+                                </div>
+                            ) : outstandingDebts?.summary?.totalOutstanding > 0 ? (
+                                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-3">
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-2">
+                                            <AlertCircle size={16} className="text-amber-600" />
+                                            <span className="text-xs font-semibold text-amber-800">Previous Outstanding Debt</span>
+                                        </div>
+                                        <span className="text-sm font-bold text-amber-900">{fmt(outstandingDebts.summary.totalOutstanding)}</span>
+                                    </div>
+                                    <div className="text-[11px] text-amber-700">
+                                        {outstandingDebts.summary.unpaidInvoiceCount} unpaid invoice(s) • Available Credit: {fmt(outstandingDebts.summary.availableCredit)}
+                                    </div>
+
+                                    {/* Debt Settlement Options */}
+                                    <div className="pt-2 border-t border-amber-200">
+                                        <label className="block text-xs font-semibold text-gray-700 mb-2">Settle Previous Debt (Optional)</label>
+                                        <div className="grid grid-cols-3 gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSettleDebtOption('none');
+                                                    setCheckoutDebtAmount('');
+                                                }}
+                                                className={`py-2 px-2 rounded-lg border text-xs font-semibold transition ${
+                                                    settleDebtOption === 'none'
+                                                        ? 'border-gray-400 bg-gray-100 text-gray-800'
+                                                        : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                                                }`}
+                                            >
+                                                Skip
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSettleDebtOption('full');
+                                                    setCheckoutDebtAmount(outstandingDebts.summary.totalOutstanding.toString());
+                                                }}
+                                                className={`py-2 px-2 rounded-lg border text-xs font-semibold transition ${
+                                                    settleDebtOption === 'full'
+                                                        ? 'border-green-500 bg-green-50 text-green-700'
+                                                        : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                                                }`}
+                                            >
+                                                Pay Full
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setSettleDebtOption('partial');
+                                                    setCheckoutDebtAmount('');
+                                                }}
+                                                className={`py-2 px-2 rounded-lg border text-xs font-semibold transition ${
+                                                    settleDebtOption === 'partial'
+                                                        ? 'border-blue-500 bg-blue-50 text-blue-700'
+                                                        : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'
+                                                }`}
+                                            >
+                                                Partial
+                                            </button>
+                                        </div>
+
+                                        {settleDebtOption === 'partial' && (
+                                            <div className="mt-2">
+                                                <input
+                                                    type="number"
+                                                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                                                    placeholder="Enter partial amount..."
+                                                    value={checkoutDebtAmount}
+                                                    onChange={(e) => setCheckoutDebtAmount(e.target.value)}
+                                                    max={outstandingDebts.summary.totalOutstanding}
+                                                />
+                                                <p className="text-[10px] text-gray-500 mt-1">Max: {fmt(outstandingDebts.summary.totalOutstanding)}</p>
+                                            </div>
+                                        )}
+
+                                        {settleDebtOption !== 'none' && (
+                                            <div className="mt-2 text-[11px] text-gray-600">
+                                                <strong>Note:</strong> Previous debt payment will be processed as a separate transaction before the new sale.
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsOutstandingDebtsModalOpen(true)}
+                                        className="text-amber-800 font-semibold hover:underline text-xs"
+                                    >
+                                        View Outstanding Debts Details
+                                    </button>
+                                </div>
+                            ) : outstandingDebts?.summary?.totalOutstanding === 0 ? (
+                                <div className="bg-green-50 border border-green-200 rounded-xl p-3.5 text-center">
+                                    <span className="text-xs font-semibold text-green-700">No outstanding debt</span>
+                                </div>
+                            ) : null}
+                        </div>
+                    )}
+
                     {/* Payment Method Selector */}
                     <div>
                         <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">
                             Select Payment Method
                         </label>
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                        <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
                             <button
                                 type="button"
                                 onClick={() => setPosPaymentMethod('cash')}
@@ -980,6 +1167,19 @@ export default function PosPage() {
                                 <FileText size={16} />
                                 <span>Cheque</span>
                             </button>
+
+                            <button
+                                type="button"
+                                onClick={() => setPosPaymentMethod('credit_payment')}
+                                className={`flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border text-xs font-semibold transition ${
+                                    posPaymentMethod === 'credit_payment'
+                                        ? 'border-indigo-600 bg-indigo-50 text-indigo-700 shadow-sm'
+                                        : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                                }`}
+                            >
+                                <Wallet size={16} />
+                                <span>Credit Payment</span>
+                            </button>
                         </div>
                     </div>
 
@@ -988,7 +1188,14 @@ export default function PosPage() {
                         <div className="space-y-4 pt-1">
                             {/* Cash Received Input */}
                             <div className="space-y-1.5">
-                                <label className="block text-xs font-medium text-gray-700">Cash Received (LKR)</label>
+                                <label className="block text-xs font-medium text-gray-700">
+                                    Cash Received (LKR)
+                                    {settleDebtOption !== 'none' && (
+                                        <span className="text-amber-600 ml-2">
+                                            (Includes debt payment: {fmt(settleDebtOption === 'full' ? outstandingDebts?.summary?.totalOutstanding : parseFloat(checkoutDebtAmount) || 0)})
+                                        </span>
+                                    )}
+                                </label>
                                 <div className="relative">
                                     <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-base">Rs.</span>
                                     <input
@@ -1001,7 +1208,11 @@ export default function PosPage() {
                                             const val = e.target.value;
                                             setCalculatorCashReceived(val);
                                             const parsed = parseFloat(val) || 0;
-                                            setCalculatorChangeReturned(Math.max(0, parsed - totals.grandTotal));
+                                            const debtAmount = settleDebtOption === 'full'
+                                                ? (outstandingDebts?.summary?.totalOutstanding || 0)
+                                                : (settleDebtOption === 'partial' ? (parseFloat(checkoutDebtAmount) || 0) : 0);
+                                            const totalPayable = totals.grandTotal + debtAmount;
+                                            setCalculatorChangeReturned(Math.max(0, parsed - totalPayable));
                                         }}
                                         className="w-full bg-white border border-gray-300 rounded-xl py-2.5 pl-11 pr-4 text-xl font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition shadow-sm"
                                     />
@@ -1191,6 +1402,49 @@ export default function PosPage() {
                         </div>
                     )}
 
+                    {/* METHOD 5: CREDIT PAYMENT */}
+                    {posPaymentMethod === 'credit_payment' && (
+                        <div className="space-y-3.5 pt-1">
+                            <div className="p-3 bg-indigo-50/70 border border-indigo-100 rounded-xl flex items-center justify-between text-xs">
+                                <span className="text-gray-600">Charge to Credit:</span>
+                                <span className="font-bold text-indigo-900 text-sm">{fmt(totals.grandTotal)}</span>
+                            </div>
+
+                            <div className="bg-gray-50 border border-gray-200 rounded-xl p-3.5 space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <span className="text-xs font-medium text-gray-600">Customer Available Credit:</span>
+                                    <span className="text-sm font-bold text-green-600">{fmt(selectedCustomer?.creditStatus?.availableCredit || 0)}</span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                    <span className="text-xs font-medium text-gray-600">Amount to Charge:</span>
+                                    <span className="text-sm font-bold text-indigo-600">{fmt(totals.grandTotal)}</span>
+                                </div>
+                                <div className="flex items-center justify-between pt-2 border-t border-gray-200">
+                                    <span className="text-xs font-semibold text-gray-700">Remaining Credit After:</span>
+                                    <span className="text-sm font-bold text-gray-900">{fmt((selectedCustomer?.creditStatus?.availableCredit || 0) - totals.grandTotal)}</span>
+                                </div>
+                            </div>
+
+                            {(selectedCustomer?.creditStatus?.availableCredit || 0) < totals.grandTotal && (
+                                <div className="flex items-center gap-2 text-xs font-medium text-red-600 bg-red-50 border border-red-100 rounded-lg p-2.5">
+                                    <AlertCircle size={16} />
+                                    <span>Insufficient credit! Customer has only {fmt(selectedCustomer?.creditStatus?.availableCredit || 0)} available.</span>
+                                </div>
+                            )}
+
+                            <div>
+                                <label className="block text-xs font-medium text-gray-700 mb-1">Credit Payment Reference (Optional)</label>
+                                <input
+                                    type="text"
+                                    placeholder="e.g. Reference # or Notes"
+                                    value={posTransactionRef}
+                                    onChange={(e) => setPosTransactionRef(e.target.value)}
+                                    className="w-full px-3 py-2 border rounded-lg text-sm outline-none focus:ring-2 focus:ring-indigo-500"
+                                />
+                            </div>
+                        </div>
+                    )}
+
                     {/* Bill Delivery Option: Print / SMS / Both */}
                     <div className="pt-2 border-t border-gray-100 space-y-3">
                         <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider">
@@ -1271,6 +1525,54 @@ export default function PosPage() {
                         )}
                     </div>
 
+                    {/* Transaction Summary */}
+                    {settleDebtOption !== 'none' && (
+                        <div className="bg-slate-100 border border-slate-300 rounded-xl p-4 space-y-2">
+                            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">Transaction Summary</h3>
+                            <div className="space-y-1.5 text-xs">
+                                <div className="flex justify-between items-center">
+                                    <span className="text-slate-600">Previous Debt Payment</span>
+                                    <span className="font-semibold text-emerald-600">
+                                        {fmt(settleDebtOption === 'full' ? outstandingDebts?.summary?.totalOutstanding : parseFloat(checkoutDebtAmount) || 0)}
+                                    </span>
+                                </div>
+                                <div className="flex justify-between items-center">
+                                    <span className="text-slate-600">New Sale Amount</span>
+                                    <span className="font-semibold text-indigo-600">{fmt(totals.grandTotal)}</span>
+                                </div>
+                                {posPaymentMethod === 'credit_payment' && (
+                                    <div className="flex justify-between items-center">
+                                        <span className="text-slate-600">New Credit Amount</span>
+                                        <span className="font-semibold text-amber-600">{fmt(totals.grandTotal)}</span>
+                                    </div>
+                                )}
+                                <div className="border-t border-slate-300 pt-2 mt-2">
+                                    <div className="flex justify-between items-center">
+                                        <span className="font-semibold text-slate-800">Total Payment Now</span>
+                                        <span className="font-bold text-slate-900">
+                                            {fmt(
+                                                (settleDebtOption === 'full' ? outstandingDebts?.summary?.totalOutstanding : parseFloat(checkoutDebtAmount) || 0) +
+                                                (posPaymentMethod === 'credit_payment' ? 0 : totals.grandTotal)
+                                            )}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div className="bg-white rounded-lg p-2 mt-2">
+                                    <div className="flex justify-between items-center text-[11px]">
+                                        <span className="text-slate-500">Updated Outstanding Balance</span>
+                                        <span className="font-semibold text-slate-700">
+                                            {fmt(
+                                                (outstandingDebts?.summary?.totalOutstanding || 0) -
+                                                (settleDebtOption === 'full' ? outstandingDebts?.summary?.totalOutstanding : parseFloat(checkoutDebtAmount) || 0) +
+                                                (posPaymentMethod === 'credit_payment' ? totals.grandTotal : 0)
+                                            )}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Actions */}
                     <div className="flex gap-3 pt-3 border-t">
                         <Button
@@ -1289,6 +1591,8 @@ export default function PosPage() {
                                 (posPaymentMethod === 'cash' && (!calculatorCashReceived || (parseFloat(calculatorCashReceived) || 0) < totals.grandTotal)) ||
                                 (posPaymentMethod === 'cheque' && !posChequeNumber.trim()) ||
                                 (['sms', 'both'].includes(receiptDelivery) && !isValidSmsPhone(checkoutSmsPhone)) ||
+                                (settleDebtOption === 'partial' && (!checkoutDebtAmount || parseFloat(checkoutDebtAmount) <= 0)) ||
+                                (settleDebtOption === 'partial' && parseFloat(checkoutDebtAmount) > (outstandingDebts?.summary?.totalOutstanding || 0)) ||
                                 createOrder.isPending
                             }
                             onClick={async () => {
@@ -1319,6 +1623,244 @@ export default function PosPage() {
                 </div>
             </Modal>
 
+            {/* Outstanding Debts Modal */}
+            <Modal
+                isOpen={isOutstandingDebtsModalOpen}
+                onClose={() => setIsOutstandingDebtsModalOpen(false)}
+                title="Customer Outstanding Debts"
+                size="lg"
+            >
+                {outstandingDebts ? (
+                    <div className="p-6 space-y-4">
+                        {/* Customer Info */}
+                        <div className="bg-gray-50 rounded-lg p-3 flex items-center justify-between">
+                            <div>
+                                <p className="font-semibold text-gray-800">{outstandingDebts.customer.name}</p>
+                                <p className="text-xs text-gray-500">{outstandingDebts.customer.code} • {outstandingDebts.customer.phone}</p>
+                            </div>
+                            <div className="text-right">
+                                <p className="text-xs text-gray-500">Total Outstanding</p>
+                                <p className="text-lg font-bold text-red-600">{fmt(outstandingDebts.summary.totalOutstanding)}</p>
+                            </div>
+                        </div>
+
+                        {/* Invoice Table */}
+                        <div className="border rounded-lg overflow-hidden">
+                            <table className="w-full text-sm">
+                                <thead className="bg-gray-100">
+                                    <tr>
+                                        <th className="px-3 py-2 text-left text-xs font-semibold text-gray-600">Invoice</th>
+                                        <th className="px-3 py-2 text-right text-xs font-semibold text-gray-600">Original</th>
+                                        <th className="px-3 py-2 text-right text-xs font-semibold text-gray-600">Paid</th>
+                                        <th className="px-3 py-2 text-right text-xs font-semibold text-gray-600">Balance</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {outstandingDebts.invoices.map((inv) => (
+                                        <tr key={inv.id} className="border-t">
+                                            <td className="px-3 py-2">
+                                                <p className="font-medium text-gray-800">{inv.invoiceNumber}</p>
+                                                <p className="text-[10px] text-gray-500">{new Date(inv.invoiceDate).toLocaleDateString()}</p>
+                                            </td>
+                                            <td className="px-3 py-2 text-right">{fmt(inv.grandTotal)}</td>
+                                            <td className="px-3 py-2 text-right text-green-600">{fmt(inv.amountPaid)}</td>
+                                            <td className="px-3 py-2 text-right font-semibold text-red-600">{fmt(inv.balanceDue)}</td>
+                                        </tr>
+                                    ))}
+                                    <tr className="bg-gray-50 font-semibold">
+                                        <td className="px-3 py-2">Total</td>
+                                        <td className="px-3 py-2 text-right">{fmt(outstandingDebts.summary.totalOriginal)}</td>
+                                        <td className="px-3 py-2 text-right text-green-600">{fmt(outstandingDebts.summary.totalPaid)}</td>
+                                        <td className="px-3 py-2 text-right text-red-600">{fmt(outstandingDebts.summary.totalOutstanding)}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        {/* Payment Options */}
+                        <div className="grid grid-cols-2 gap-3">
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setIsOutstandingDebtsModalOpen(false);
+                                    setIsDebtPaymentModalOpen(true);
+                                    setDebtPaymentAmount(outstandingDebts.summary.totalOutstanding.toString());
+                                }}
+                            >
+                                Make Full Payment
+                            </Button>
+                            <Button
+                                variant="outline"
+                                onClick={() => {
+                                    setIsOutstandingDebtsModalOpen(false);
+                                    setIsDebtPaymentModalOpen(true);
+                                    setDebtPaymentAmount('');
+                                }}
+                            >
+                                Make Partial Payment
+                            </Button>
+                        </div>
+
+                        {/* Recent Payments */}
+                        {outstandingDebts.recentPayments.length > 0 && (
+                            <div>
+                                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Recent Payments</p>
+                                <div className="space-y-2 max-h-32 overflow-y-auto">
+                                    {outstandingDebts.recentPayments.map((pay) => (
+                                        <div key={pay.id} className="bg-gray-50 rounded-lg p-2 flex items-center justify-between text-xs">
+                                            <div>
+                                                <p className="font-medium text-gray-800">{pay.paymentNumber}</p>
+                                                <p className="text-[10px] text-gray-500">{new Date(pay.paymentDate).toLocaleDateString()} • {pay.method}</p>
+                                            </div>
+                                            <p className="font-semibold text-green-600">{fmt(pay.amount)}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                ) : (
+                    <div className="p-6 text-center text-gray-500">Loading...</div>
+                )}
+            </Modal>
+
+            {/* Debt Payment Modal */}
+            <Modal
+                isOpen={isDebtPaymentModalOpen}
+                onClose={() => setIsDebtPaymentModalOpen(false)}
+                title="Settle Outstanding Debt"
+                size="md"
+            >
+                <div className="p-6 space-y-4">
+                    {outstandingDebts && (
+                        <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">
+                            <p className="text-xs text-blue-600">Total Outstanding Balance</p>
+                            <p className="text-xl font-bold text-blue-800">{fmt(outstandingDebts.summary.totalOutstanding)}</p>
+                        </div>
+                    )}
+
+                    <div>
+                        <label className="block text-xs font-semibold text-gray-600 mb-1">Payment Amount</label>
+                        <input
+                            type="number"
+                            className="w-full px-3 py-2 border rounded-lg text-sm"
+                            value={debtPaymentAmount}
+                            onChange={(e) => setDebtPaymentAmount(e.target.value)}
+                            placeholder="Enter amount..."
+                        />
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-semibold text-gray-600 mb-2">Payment Method</label>
+                        <div className="grid grid-cols-3 gap-2">
+                            {['cash', 'card', 'bank_transfer', 'cheque'].map((method) => (
+                                <button
+                                    key={method}
+                                    type="button"
+                                    onClick={() => setDebtPaymentMethod(method)}
+                                    className={`py-2 px-2 rounded-lg border text-xs font-semibold capitalize ${
+                                        debtPaymentMethod === method
+                                            ? 'border-indigo-600 bg-indigo-50 text-indigo-700'
+                                            : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
+                                    }`}
+                                >
+                                    {method.replace('_', ' ')}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {debtPaymentMethod === 'bank_transfer' && (
+                        <div>
+                            <label className="block text-xs font-semibold text-gray-600 mb-1">Bank Account</label>
+                            <Select
+                                value={debtBankAccountId}
+                                onChange={(e) => setDebtBankAccountId(e.target.value)}
+                                options={bankAccounts.map(acc => ({ value: acc._id, label: acc.accountName }))}
+                                placeholder="Select bank account"
+                            />
+                        </div>
+                    )}
+
+                    {debtPaymentMethod === 'cheque' && (
+                        <>
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-600 mb-1">Cheque Number</label>
+                                <input
+                                    type="text"
+                                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                                    value={debtChequeNumber}
+                                    onChange={(e) => setDebtChequeNumber(e.target.value)}
+                                    placeholder="Cheque number..."
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-600 mb-1">Cheque Date</label>
+                                <input
+                                    type="date"
+                                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                                    value={debtChequeDate}
+                                    onChange={(e) => setDebtChequeDate(e.target.value)}
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-xs font-semibold text-gray-600 mb-1">Bank Name</label>
+                                <input
+                                    type="text"
+                                    className="w-full px-3 py-2 border rounded-lg text-sm"
+                                    value={debtBankName}
+                                    onChange={(e) => setDebtBankName(e.target.value)}
+                                    placeholder="Bank name..."
+                                />
+                            </div>
+                        </>
+                    )}
+
+                    <div>
+                        <label className="block text-xs font-semibold text-gray-600 mb-1">Transaction Reference (Optional)</label>
+                        <input
+                            type="text"
+                            className="w-full px-3 py-2 border rounded-lg text-sm"
+                            value={debtTransactionRef}
+                            onChange={(e) => setDebtTransactionRef(e.target.value)}
+                            placeholder="Reference number..."
+                        />
+                    </div>
+
+                    <Button
+                        className="w-full"
+                        onClick={async () => {
+                            if (!debtPaymentAmount || parseFloat(debtPaymentAmount) <= 0) {
+                                toast.error('Please enter a valid amount');
+                                return;
+                            }
+                            try {
+                                await paymentsApi.recordCustomerDebtPayment({
+                                    customerId,
+                                    amount: parseFloat(debtPaymentAmount),
+                                    method: debtPaymentMethod,
+                                    bankAccountId: debtPaymentMethod === 'bank_transfer' ? debtBankAccountId : undefined,
+                                    transactionReference: debtTransactionRef || undefined,
+                                    bankName: debtPaymentMethod === 'cheque' ? debtBankName : undefined,
+                                    chequeNumber: debtPaymentMethod === 'cheque' ? debtChequeNumber : undefined,
+                                    chequeDate: debtPaymentMethod === 'cheque' ? debtChequeDate : undefined,
+                                });
+                                toast.success('Payment recorded successfully');
+                                setIsDebtPaymentModalOpen(false);
+                                refetchOutstandingDebts();
+                                setDebtPaymentAmount('');
+                                setDebtTransactionRef('');
+                                setDebtBankName('');
+                                setDebtChequeNumber('');
+                            } catch (error) {
+                                toast.error(error.response?.data?.message || 'Failed to record payment');
+                            }
+                        }}
+                    >
+                        Record Payment (FIFO Allocation)
+                    </Button>
+                </div>
+            </Modal>
 
 
             <style dangerouslySetInnerHTML={{

@@ -193,7 +193,7 @@ const salesOrderSchema = new mongoose.Schema(
 
         paymentMethod: {
             type: String,
-            enum: ['cash', 'card', 'bank_transfer', 'cheque', 'other'],
+            enum: ['cash', 'card', 'bank_transfer', 'cheque', 'other', 'credit_payment'],
             default: 'cash',
         },
         transactionReference: { type: String, trim: true },

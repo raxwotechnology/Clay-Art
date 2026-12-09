@@ -262,3 +262,139 @@ export const deletePayment = asyncHandler(async (req, res) => {
         throw new Error(err.message || 'Failed to delete payment');
     }
 });
+
+/**
+ * POST /api/payments/customer-debt
+ * Record payment against customer debt with automatic FIFO allocation
+ */
+export const recordCustomerDebtPayment = asyncHandler(async (req, res) => {
+    const { customerId, amount, method, paymentDate, bankAccountId, transactionReference, bankName, chequeNumber, chequeDate, notes } = req.body;
+
+    if (!customerId) {
+        res.status(400);
+        throw new Error('customerId is required');
+    }
+    if (!amount || amount <= 0) {
+        res.status(400);
+        throw new Error('amount must be greater than 0');
+    }
+
+    let payment;
+
+    try {
+        await runTransaction(async (session) => {
+            // Get customer
+            const customer = await Customer.findById(customerId).session(session);
+            if (!customer) throw new Error('Customer not found');
+
+            // Get unpaid invoices sorted by date (FIFO - oldest first)
+            const unpaidInvoices = await Invoice.find({
+                customerId,
+                paymentStatus: { $in: ['unpaid', 'partially_paid', 'overdue'] },
+                deletedAt: null,
+            })
+                .sort({ invoiceDate: 1 })
+                .session(session);
+
+            if (unpaidInvoices.length === 0) {
+                throw new Error('No outstanding invoices found for this customer');
+            }
+
+            // Calculate total outstanding
+            const totalOutstanding = unpaidInvoices.reduce((sum, inv) => sum + inv.balanceDue, 0);
+
+            if (amount > totalOutstanding) {
+                throw new Error(`Payment amount (${amount}) exceeds total outstanding balance (${totalOutstanding})`);
+            }
+
+            // FIFO Allocation
+            const allocations = [];
+            let remainingAmount = amount;
+
+            for (const invoice of unpaidInvoices) {
+                if (remainingAmount <= 0) break;
+
+                const allocatableAmount = Math.min(remainingAmount, invoice.balanceDue);
+                if (allocatableAmount > 0) {
+                    allocations.push({
+                        documentType: 'invoice',
+                        documentId: invoice._id,
+                        documentNumber: invoice.invoiceNumber,
+                        amount: allocatableAmount,
+                    });
+                    remainingAmount -= allocatableAmount;
+                }
+            }
+
+            // Create payment
+            payment = new Payment({
+                direction: 'received',
+                customerId,
+                partyName: customer.displayName,
+                paymentDate: paymentDate ? new Date(paymentDate) : new Date(),
+                amount,
+                method,
+                allocations,
+                bankAccountId,
+                transactionReference,
+                bankName,
+                chequeNumber,
+                chequeDate: chequeDate ? new Date(chequeDate) : undefined,
+                notes,
+                receivedBy: req.user._id,
+                createdBy: req.user._id,
+            });
+
+            await payment.save({ session });
+
+            // Apply allocations to invoices
+            for (const alloc of allocations) {
+                const inv = await Invoice.findById(alloc.documentId).session(session);
+                inv.amountPaid = +(inv.amountPaid + alloc.amount).toFixed(2);
+                inv.lastPaymentDate = payment.paymentDate;
+                await inv.save({ session });
+            }
+
+            // Update customer balance
+            await updateCustomerBalance(customerId, session);
+
+            // Handle bank account balance update
+            if (bankAccountId && (method === 'bank_transfer' || method === 'card' || method === 'mobile_wallet')) {
+                const bankAcc = await BankAccount.findById(bankAccountId).session(session);
+                if (bankAcc) {
+                    bankAcc.currentBalance = +(bankAcc.currentBalance + amount).toFixed(2);
+                    await bankAcc.save({ session });
+                }
+            }
+
+            // Handle cheque
+            if (method === 'cheque') {
+                const Cheque = (await import('../models/Cheque.js')).default;
+                const cheque = new Cheque({
+                    chequeNumber,
+                    chequeDate: chequeDate ? new Date(chequeDate) : new Date(),
+                    amount,
+                    bankName,
+                    direction: 'incoming',
+                    payeeName: customer.displayName,
+                    paymentId: payment._id,
+                    customerId,
+                    createdBy: req.user._id,
+                    status: 'pending',
+                    notes: notes || `Payment for debt settlement - ${payment.paymentNumber}`,
+                });
+                await cheque.save({ session });
+            }
+        });
+
+        const populated = await Payment.findById(payment._id)
+            .populate('customerId', 'displayName customerCode')
+            .populate('bankAccountId', 'accountName bankName')
+            .populate('receivedBy', 'firstName lastName');
+
+        res.status(201).json({ success: true, data: populated });
+    } catch (err) {
+        res.status(400);
+        throw new Error(err.message || 'Failed to record debt payment');
+    }
+});

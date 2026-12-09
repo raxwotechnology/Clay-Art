@@ -27,7 +27,7 @@ const menuItems = [
     { label: 'BOMs (Recipes)', icon: Workflow, path: '/boms' },
     { label: 'Production', icon: Factory, path: '/production-orders' },
     { label: 'Returns (RMA)', icon: RotateCcw, path: '/returns' },
-    { label: 'Credit Notes', icon: FileMinus, path: '/credit-notes' },
+    { label: 'Credit Payments', icon: FileMinus, path: '/credit-notes' },
     { label: 'Supplier Returns', icon: RotateCcw, path: '/supplier-returns' },
     { label: 'Damages', icon: AlertTriangle, path: '/damages' },
     { label: 'Repairs', icon: Wrench, path: '/repairs' },

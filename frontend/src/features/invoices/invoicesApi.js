@@ -11,4 +11,5 @@ export const invoicesApi = {
     agingSummary: async (params = {}) => (await api.get('/invoices/aging/summary', { params })).data,
     getPublicReceipt: async (id) => (await api.get(`/invoices/public/${id}`)).data,
     sendSms: async (id, data) => (await api.post(`/invoices/${id}/send-sms`, data)).data,
+    getCustomerOutstandingDebts: async (customerId) => (await api.get(`/invoices/customer/${customerId}/outstanding`)).data,
 };

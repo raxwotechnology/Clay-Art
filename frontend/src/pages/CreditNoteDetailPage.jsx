@@ -48,7 +48,7 @@ export default function CreditNoteDetailPage() {
     return (
         <div>
             <PageHeader
-                title={<>Credit Note {cn.creditNoteNumber} <Badge>{cn.status.replace(/_/g, ' ')}</Badge></>}
+                title={<>Credit Payment {cn.creditNoteNumber} <Badge>{cn.status.replace(/_/g, ' ')}</Badge></>}
                 description={`Customer: ${cn.customerSnapshot?.name} · ${fmtDate(cn.issueDate)}`}
                 actions={
                     <div className="flex gap-2">
@@ -124,7 +124,7 @@ export default function CreditNoteDetailPage() {
                 </div>
             </div>
 
-            <Modal isOpen={isApplyOpen} onClose={() => setIsApplyOpen(false)} title="Apply Credit Note" size="md">
+            <Modal isOpen={isApplyOpen} onClose={() => setIsApplyOpen(false)} title="Apply Credit Payment" size="md">
                 <div className="p-6 space-y-4">
                     <Select label="Invoice" required placeholder="Select open invoice..."
                         options={openInvoices.map((i) => ({ value: i._id, label: `${i.invoiceNumber} — ${fmt(i.balanceDue)} due` }))}

@@ -11,6 +11,7 @@ const posSessionSchema = new mongoose.Schema({
     cardSales: { type: Number, default: 0 },
     bankSales: { type: Number, default: 0 },
     chequeSales: { type: Number, default: 0 },
+    creditSales: { type: Number, default: 0 },
     cashExpenses: { type: Number, default: 0 },
     
     expectedClosingBalance: { type: Number, default: 0 },

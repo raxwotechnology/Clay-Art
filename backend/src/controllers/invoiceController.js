@@ -689,5 +689,85 @@ export const sendInvoiceSmsHandler = asyncHandler(async (req, res) => {
     });
 });
 
+/**
+ * GET /api/invoices/customer/:customerId/outstanding
+ * Get customer outstanding debts (unpaid invoices sorted by date - FIFO order)
+ */
+export const getCustomerOutstandingDebts = asyncHandler(async (req, res) => {
+    const { customerId } = req.params;
+
+    const customer = await Customer.findById(customerId);
+    if (!customer) {
+        res.status(404);
+        throw new Error('Customer not found');
+    }
+
+    // Get unpaid/partially paid invoices sorted by invoiceDate (oldest first for FIFO)
+    const invoices = await Invoice.find({
+        customerId,
+        paymentStatus: { $in: ['unpaid', 'partially_paid', 'overdue'] },
+        deletedAt: null,
+    })
+        .sort({ invoiceDate: 1 })
+        .select('invoiceNumber invoiceDate dueDate grandTotal amountPaid balanceDue paymentStatus daysPastDue agingBucket');
+
+    // Calculate totals
+    const totalOriginal = invoices.reduce((sum, inv) => sum + inv.grandTotal, 0);
+    const totalPaid = invoices.reduce((sum, inv) => sum + inv.amountPaid, 0);
+    const totalBalance = invoices.reduce((sum, inv) => sum + inv.balanceDue, 0);
+
+    // Get payment history for this customer
+    const Payment = (await import('../models/Payment.js')).default;
+    const payments = await Payment.find({
+        customerId,
+        direction: 'received',
+        deletedAt: null,
+    })
+        .sort({ paymentDate: -1 })
+        .limit(10)
+        .populate('receivedBy', 'firstName lastName');
+
+    res.json({
+        success: true,
+        data: {
+            customer: {
+                id: customer._id,
+                name: customer.displayName,
+                code: customer.customerCode,
+                phone: customer.primaryContact?.phone,
+            },
+            summary: {
+                totalOutstanding: +totalBalance.toFixed(2),
+                totalOriginal: +totalOriginal.toFixed(2),
+                totalPaid: +totalPaid.toFixed(2),
+                unpaidInvoiceCount: invoices.length,
+                overdueAmount: customer.creditStatus?.overdueAmount || 0,
+                availableCredit: customer.creditStatus?.availableCredit || 0,
+            },
+            invoices: invoices.map(inv => ({
+                id: inv._id,
+                invoiceNumber: inv.invoiceNumber,
+                invoiceDate: inv.invoiceDate,
+                dueDate: inv.dueDate,
+                grandTotal: inv.grandTotal,
+                amountPaid: inv.amountPaid,
+                balanceDue: inv.balanceDue,
+                paymentStatus: inv.paymentStatus,
+                daysPastDue: inv.daysPastDue,
+                agingBucket: inv.agingBucket,
+            })),
+            recentPayments: payments.map(pay => ({
+                id: pay._id,
+                paymentNumber: pay.paymentNumber,
+                paymentDate: pay.paymentDate,
+                amount: pay.amount,
+                method: pay.method,
+                allocations: pay.allocations,
+                receivedBy: pay.receivedBy,
+            })),
+        },
+    });
+});
+
 // Exported for use by payments module
 export { updateCustomerBalance };

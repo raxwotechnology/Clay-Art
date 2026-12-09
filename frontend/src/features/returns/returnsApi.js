@@ -17,6 +17,9 @@ export const creditNotesApi = {
     getById: async (id) => (await api.get(`/credit-notes/${id}`)).data,
     create: async (data) => (await api.post('/credit-notes', data)).data,
     apply: async (id, data) => (await api.post(`/credit-notes/${id}/apply`, data)).data,
+    // Credit Sales (Naya Potha)
+    getCreditSales: async (params = {}) => (await api.get('/credit-notes/credit-sales', { params })).data,
+    recordPayment: async (invoiceId, data) => (await api.post(`/credit-notes/credit-sales/${invoiceId}/payment`, data)).data,
 };
 
 export const damagesApi = {

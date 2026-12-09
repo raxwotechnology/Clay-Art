@@ -43,7 +43,7 @@ const supplierReturnSchema = new mongoose.Schema({
     actualCreditReceived: { type: Number, default: 0 },
 
     creditReceivedDate: Date,
-    creditReferenceNumber: String, // supplier's credit note number
+    creditReferenceNumber: String, // supplier's credit payment number
 
     status: {
         type: String,
