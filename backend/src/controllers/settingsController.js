@@ -1,5 +1,6 @@
 import asyncHandler from 'express-async-handler';
 import CompanySettings from '../models/CompanySettings.js';
+import { getEnvSmsConfig } from '../services/smsService.js';
 
 /**
  * GET /api/settings/company
@@ -65,14 +66,22 @@ export const getSmsSettings = asyncHandler(async (req, res) => {
         settings = await CompanySettings.findById(settings._id).select('+smsUserId +smsApiKey');
     }
 
+    // Show the values actually used for sending: backend/.env overrides the database
+    const env = getEnvSmsConfig();
     res.status(200).json({
         success: true,
         data: {
             smsEnabled: settings.smsEnabled !== false,
-            smsBaseUrl: settings.smsBaseUrl || process.env.SMSLENZ_BASE_URL || 'https://smslenz.lk/api',
-            smsUserId: settings.smsUserId || process.env.SMSLENZ_USER_ID || '2966',
-            smsApiKey: settings.smsApiKey || process.env.SMSLENZ_API_KEY || '1e77381a-9f2d-4e9d-84a2-eb0541e94a56',
-            smsSenderId: settings.smsSenderId || process.env.SMSLENZ_SENDER_ID || 'SMSlenzDEMO',
+            smsBaseUrl: env.baseUrl || settings.smsBaseUrl || 'https://smslenz.lk/api',
+            smsUserId: env.userId || settings.smsUserId || '',
+            smsApiKey: env.apiKey || settings.smsApiKey || '',
+            smsSenderId: env.senderId || settings.smsSenderId || '',
+            managedByEnv: {
+                smsBaseUrl: Boolean(env.baseUrl),
+                smsUserId: Boolean(env.userId),
+                smsApiKey: Boolean(env.apiKey),
+                smsSenderId: Boolean(env.senderId),
+            },
         },
     });
 });
@@ -93,7 +102,7 @@ export const updateSmsSettings = asyncHandler(async (req, res) => {
     if (smsBaseUrl !== undefined) settings.smsBaseUrl = smsBaseUrl;
     if (smsUserId !== undefined) settings.smsUserId = smsUserId;
     if (smsApiKey !== undefined) settings.smsApiKey = smsApiKey;
-    if (smsSenderId !== undefined) settings.smsSenderId = smsSenderId;
+    if (smsSenderId !== undefined) settings.smsSenderId = String(smsSenderId).trim();
 
     await settings.save();
 

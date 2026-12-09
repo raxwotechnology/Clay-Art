@@ -1,10 +1,28 @@
 import CompanySettings from '../models/CompanySettings.js';
 
-const DEFAULT_SMS_CONFIG = {
-    baseUrl: process.env.SMSLENZ_BASE_URL || 'https://smslenz.lk/api',
-    userId: process.env.SMSLENZ_USER_ID || '2966',
-    apiKey: process.env.SMSLENZ_API_KEY || '1e77381a-9f2d-4e9d-84a2-eb0541e94a56',
-    senderId: process.env.SMSLENZ_SENDER_ID || 'SMSlenzDEMO',
+/**
+ * SMSlenz credentials come from backend/.env (SMSLENZ_* variables).
+ * When an env value is set it overrides whatever is saved in the database,
+ * so stale credentials from an old account can't break sending.
+ * The API key is never hardcoded here.
+ */
+const envValue = (key) => {
+    const v = process.env[key];
+    return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+};
+
+export const getEnvSmsConfig = () => ({
+    baseUrl: envValue('SMSLENZ_BASE_URL'),
+    userId: envValue('SMSLENZ_USER_ID'),
+    apiKey: envValue('SMSLENZ_API_KEY'),
+    senderId: envValue('SMSLENZ_SENDER_ID'),
+});
+
+const FALLBACK_SMS_CONFIG = {
+    baseUrl: 'https://smslenz.lk/api',
+    userId: '',
+    apiKey: '',
+    senderId: '',
 };
 
 /**
@@ -37,16 +55,18 @@ export const formatSriLankaPhone = (rawPhone) => {
 };
 
 /**
- * Load active SMSlenz credentials (DB settings -> env -> defaults)
+ * Load active SMSlenz credentials (env -> DB settings -> fallback)
  */
 export const getSmsConfig = async () => {
     const settings = await CompanySettings.findOne().select('+smsUserId +smsApiKey');
+    const env = getEnvSmsConfig();
     return {
         enabled: settings?.smsEnabled !== false,
-        baseUrl: (settings?.smsBaseUrl || DEFAULT_SMS_CONFIG.baseUrl).replace(/\/+$/, ''),
-        userId: settings?.smsUserId || DEFAULT_SMS_CONFIG.userId,
-        apiKey: settings?.smsApiKey || DEFAULT_SMS_CONFIG.apiKey,
-        senderId: settings?.smsSenderId || DEFAULT_SMS_CONFIG.senderId,
+        baseUrl: (env.baseUrl || settings?.smsBaseUrl || FALLBACK_SMS_CONFIG.baseUrl).replace(/\/+$/, ''),
+        userId: env.userId || settings?.smsUserId || FALLBACK_SMS_CONFIG.userId,
+        apiKey: env.apiKey || settings?.smsApiKey || FALLBACK_SMS_CONFIG.apiKey,
+        // Sender ID is case-sensitive and must match an approved ID on the SMSlenz account
+        senderId: (env.senderId || settings?.smsSenderId || FALLBACK_SMS_CONFIG.senderId).trim(),
         companyName: settings?.companyName || 'New Gunasinghe Hardware',
     };
 };
@@ -116,6 +136,13 @@ export const sendSms = async ({ contact, message, contactName = '' }) => {
         return {
             success: false,
             message: 'SMS notifications are currently disabled in settings.',
+        };
+    }
+
+    if (!config.userId || !config.apiKey || !config.senderId) {
+        return {
+            success: false,
+            message: 'SMSlenz is not configured. Set SMSLENZ_USER_ID, SMSLENZ_API_KEY and SMSLENZ_SENDER_ID in backend/.env.',
         };
     }
 
