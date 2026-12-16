@@ -287,6 +287,12 @@ export default function ReceiptPrintPage() {
                         <span>Total</span>
                         <span>{fmt(invoice.grandTotal)}</span>
                     </div>
+                    {invoice.returnCreditApplied > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px', fontSize: '12px', color: '#c2410c' }}>
+                            <span style={{ textTransform: 'uppercase', fontSize: '10px', fontWeight: '700' }}>Return Credit</span>
+                            <span style={{ fontWeight: '700' }}>-{fmt(invoice.returnCreditApplied)}</span>
+                        </div>
+                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '6px', fontSize: '12px' }}>
                         <span style={{ textTransform: 'uppercase', color: '#555', fontSize: '10px' }}>Paid Amount</span>
                         <span style={{ fontWeight: '700' }}>{fmt(invoice.grandTotal)}</span>

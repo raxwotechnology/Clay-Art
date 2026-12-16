@@ -19,6 +19,7 @@ import { getFinancialSnapshot } from '../controllers/reports/financialReportsCon
 import {
     getHeadcountReport, getAttendanceReport, getLeavePatternsReport, getPayrollSummaryReport,
 } from '../controllers/reports/hrReportsController.js';
+import { getAiInsights, askAiAssistant } from '../controllers/aiAnalyticsController.js';
 
 // Add these route definitions:
 
@@ -61,5 +62,9 @@ router.get('/inventory/valuation', getStockValuation);
 router.get('/inventory/movement', getStockMovement);
 router.get('/inventory/slow-fast-movers', getSlowFastMovers);
 router.get('/inventory/low-stock', getLowStockReport);
+
+// AI Analytics & Forecasting
+router.get('/ai/insights', getAiInsights);
+router.post('/ai/ask', askAiAssistant);
 
 export default router;

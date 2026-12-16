@@ -63,6 +63,7 @@ const employeeSchema = new mongoose.Schema({
     workShift: { type: mongoose.Schema.Types.ObjectId, ref: 'Shift' },
 
     // Statutory (Sri Lanka specific)
+    epfEtfEnrolled: { type: Boolean, default: true },
     epfNumber: String, // Employee's EPF number
     etfNumber: String,
     taxRegistrationNumber: String, // TIN

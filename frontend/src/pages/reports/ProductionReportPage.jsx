@@ -8,6 +8,7 @@ import Input from '../../components/ui/Input';
 import Table from '../../components/ui/Table';
 import KpiCard from '../../components/ui/KpiCard';
 import Badge from '../../components/ui/Badge';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import {
     useProductionSummary, useProductionByProduct, useProductionWastage,
 } from '../../features/reports/useReports';
@@ -48,9 +49,41 @@ export default function ProductionReportPage() {
     return (
         <div>
             <PageHeader title="Production Reports" description="Manufacturing performance analysis"
-                actions={<Button variant="outline" onClick={() => navigate('/reports')}>
-                    <ArrowLeft size={16} className="mr-1.5" /> Back
-                </Button>} />
+                actions={
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back
+                        </Button>
+                        <ReportExportButtons
+                            title="Production Summary Report"
+                            subtitle={`Period: ${startDate} to ${endDate}`}
+                            filename={`production-report-${startDate}-to-${endDate}`}
+                            disabled={!s && byProduct.length === 0}
+                            orientation="landscape"
+                            summary={s ? [
+                                { label: 'Production Orders', value: s.totalOrders },
+                                { label: 'Units Produced', value: s.totalProducedQty },
+                                { label: 'Yield %', value: `${s.yieldPercent}%` },
+                                { label: 'Total Cost', value: fmt(s.totalActualCost) },
+                            ] : []}
+                            sections={[
+                                {
+                                    title: 'Production by Product',
+                                    headers: ['Code', 'Product', 'Orders', 'Planned Qty', 'Produced', 'Yield %', 'Avg Cost', 'Total Cost'],
+                                    rows: byProduct.map((r) => [
+                                        r.productCode, r.productName, r.orderCount, r.totalPlanned,
+                                        r.totalProduced, `${r.yieldPercent}%`, (r.avgCostPerUnit || 0).toFixed(2), (r.totalActualCost || 0).toFixed(2),
+                                    ]),
+                                },
+                                ...(wastage?.byProduct?.length ? [{
+                                    title: 'Production Wastage',
+                                    headers: ['Product', 'Code', 'Incidents', 'Qty Lost', 'Value Lost (LKR)'],
+                                    rows: wastage.byProduct.map((w) => [w.productName, w.productCode, w.count, w.totalQuantity, (w.totalValue || 0).toFixed(2)]),
+                                }] : []),
+                            ]}
+                        />
+                    </div>
+                } />
 
             <Card className="p-4 mb-4">
                 <div className="flex gap-3">

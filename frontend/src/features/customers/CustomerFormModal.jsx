@@ -9,7 +9,7 @@ import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
 import Textarea from '../../components/ui/Textarea';
 import { customerFormSchema } from './customerSchemas';
-import { useCustomerGroups, useCreateCustomer, useUpdateCustomer } from './useCustomers';
+import { useCreateCustomer, useUpdateCustomer } from './useCustomers';
 import { useQuery } from '@tanstack/react-query';
 import { usersApi } from '../users/usersApi';
 
@@ -35,7 +35,6 @@ export default function CustomerFormModal({ isOpen, onClose, customer = null }) 
     const [activeTab, setActiveTab] = useState('basic');
     const isEdit = !!customer;
 
-    const { data: groupsData } = useCustomerGroups();
     const { data: usersData } = useQuery({
         queryKey: ['users', 'sales_reps'],
         queryFn: () => usersApi.list({ role: 'sales_rep', isActive: true }),
@@ -160,10 +159,6 @@ export default function CustomerFormModal({ isOpen, onClose, customer = null }) 
         } catch { }
     };
 
-    const groupOptions = (groupsData?.data || []).map((g) => ({
-        value: g._id,
-        label: `${g.name} (${g.code})`,
-    }));
     const repOptions = (usersData?.data || []).map((u) => ({
         value: u._id,
         label: `${u.firstName} ${u.lastName}`,
@@ -255,20 +250,12 @@ export default function CustomerFormModal({ isOpen, onClose, customer = null }) 
 
                             <Input label="Industry" {...register('industry')} />
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <Select
-                                    label="Customer Group"
-                                    placeholder="-- No group --"
-                                    options={groupOptions}
-                                    {...register('customerGroupId')}
-                                />
-                                <Select
-                                    label="Assigned Sales Rep"
-                                    placeholder="-- Unassigned --"
-                                    options={repOptions}
-                                    {...register('assignedSalesRep')}
-                                />
-                            </div>
+                            <Select
+                                label="Assigned Sales Rep"
+                                placeholder="-- Unassigned --"
+                                options={repOptions}
+                                {...register('assignedSalesRep')}
+                            />
 
                             <Select
                                 label="Status" required

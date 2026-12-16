@@ -45,7 +45,7 @@ const ThermalReceipt = forwardRef(({ invoice, payments = [], companyInfo: propCo
     const actualTotalDiscount = (invoice.totalDiscount || 0) + (invoice.orderDiscount?.amount || 0);
 
     return (
-        <div ref={ref} className="print-thermal-container bg-white text-black p-4 mx-auto" style={{ width: '80mm', maxWidth: '100%', fontFamily: 'Inter, system-ui, sans-serif' }}>
+        <div ref={ref} className="print-thermal-container bg-white text-black p-4 mx-auto" style={{ width: '80mm', maxWidth: '100%', fontFamily: "'Poppins', system-ui, sans-serif" }}>
             <style type="text/css" media="print">
                 {`
                     @page { size: 80mm auto; margin: 0; }

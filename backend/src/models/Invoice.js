@@ -87,6 +87,7 @@ const invoiceSchema = new mongoose.Schema({
     shippingCost: { type: Number, default: 0 },
     otherCharges: { type: Number, default: 0 },
     otherChargeLabel: { type: String, trim: true, default: 'Other / Transport' },
+    returnCreditApplied: { type: Number, default: 0 },
     grandTotal: { type: Number, default: 0 },
 
     // Tax breakdown

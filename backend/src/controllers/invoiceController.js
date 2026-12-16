@@ -51,16 +51,18 @@ const updateCustomerBalance = async (customerId, session) => {
  * Create manual invoice
  */
 export const createInvoice = asyncHandler(async (req, res) => {
-    const { customerId, items, dueDate, ...rest } = req.body;
+    const { customerId, items, dueDate, sendSms = true, smsPhone, frontendBaseUrl, ...rest } = req.body;
 
     const customer = await Customer.findById(customerId);
     if (!customer) { res.status(404); throw new Error('Customer not found'); }
 
     // Auto-calc due date if not provided
     let finalDueDate = dueDate;
-    if (!finalDueDate && customer.paymentTerms?.type === 'credit') {
+    const effectiveTermsType = rest.paymentTerms?.type || customer.paymentTerms?.type || 'cod';
+    const effectiveCreditDays = rest.paymentTerms?.creditDays ?? customer.paymentTerms?.creditDays ?? 0;
+    if (!finalDueDate && effectiveTermsType === 'credit') {
         const d = new Date(rest.invoiceDate || Date.now());
-        d.setDate(d.getDate() + (customer.paymentTerms.creditDays || 0));
+        d.setDate(d.getDate() + Number(effectiveCreditDays || 30));
         finalDueDate = d;
     }
 
@@ -71,17 +73,22 @@ export const createInvoice = asyncHandler(async (req, res) => {
             code: customer.customerCode,
             taxRegistrationNumber: customer.taxRegistrationNumber,
             contactName: customer.primaryContact?.name,
+            phone: customer.primaryContact?.phone,
         },
         billingAddress: customer.billingAddress,
         shippingAddress: customer.shippingAddresses?.find((a) => a.isDefault) || customer.billingAddress,
         salesRepId: customer.assignedSalesRep,
         paymentTerms: {
-            type: customer.paymentTerms?.type || 'cod',
-            creditDays: customer.paymentTerms?.creditDays || 0,
+            type: effectiveTermsType,
+            creditDays: Number(effectiveCreditDays || 0),
         },
         dueDate: finalDueDate,
         items,
         ...rest,
+        paymentTerms: {
+            type: effectiveTermsType,
+            creditDays: Number(effectiveCreditDays || 0),
+        },
         createdBy: req.user._id,
     });
 
@@ -92,7 +99,19 @@ export const createInvoice = asyncHandler(async (req, res) => {
         .populate('customerId', 'displayName customerCode')
         .populate('salesOrderIds', 'orderNumber');
 
-    res.status(201).json({ success: true, data: populated });
+    let smsResult;
+    const targetPhone = (smsPhone && smsPhone.trim()) || customer.primaryContact?.phone;
+    if (sendSms !== false && targetPhone) {
+        smsResult = await sendInvoiceSms({
+            invoice,
+            phone: targetPhone,
+            contactName: customer.displayName,
+            frontendBaseUrl,
+            req,
+        });
+    }
+
+    res.status(201).json({ success: true, data: populated, smsResult });
 });
 
 /**
@@ -640,6 +659,8 @@ export const getPublicInvoiceReceipt = asyncHandler(async (req, res) => {
         totalTax: invoice.totalTax,
         shippingCost: invoice.shippingCost,
         otherCharges: invoice.otherCharges,
+        otherChargeLabel: invoice.otherChargeLabel,
+        returnCreditApplied: invoice.returnCreditApplied || 0,
         grandTotal: invoice.grandTotal,
         amountPaid: invoice.amountPaid,
         balanceDue: invoice.balanceDue,

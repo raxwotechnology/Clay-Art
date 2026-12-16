@@ -6,6 +6,7 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Table from '../../components/ui/Table';
 import Badge from '../../components/ui/Badge';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useLowStockReport } from '../../features/reports/useReports';
 
 export default function LowStockReportPage() {
@@ -29,9 +30,33 @@ export default function LowStockReportPage() {
     return (
         <div>
             <PageHeader title="Low Stock Alerts" description="Products at or below reorder level"
-                actions={<Button variant="outline" onClick={() => navigate('/reports')}>
-                    <ArrowLeft size={16} className="mr-1.5" /> Back
-                </Button>} />
+                actions={
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back
+                        </Button>
+                        <ReportExportButtons
+                            title="Low Stock Alerts Report"
+                            subtitle={`${items.length} product(s) below reorder level`}
+                            filename="low-stock-alerts"
+                            disabled={items.length === 0}
+                            summary={[
+                                { label: 'Low Stock Items', value: items.length },
+                                { label: 'Critical Items', value: items.filter((i) => i.isCritical).length },
+                            ]}
+                            sections={[
+                                {
+                                    title: 'Products Requiring Reorder',
+                                    headers: ['Code', 'Product Name', 'Type', 'Available', 'Reorder At', 'Min Stock', 'Shortage'],
+                                    rows: items.map((r) => [
+                                        r.productCode, r.productName, r.productType, r.available,
+                                        r.reorderLevel, r.minimumStock, r.shortage,
+                                    ]),
+                                },
+                            ]}
+                        />
+                    </div>
+                } />
 
             {items.length === 0 ? (
                 <Card className="p-12 text-center">

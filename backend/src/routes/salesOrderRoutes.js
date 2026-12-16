@@ -2,6 +2,7 @@ import express from 'express';
 import {
     createSalesOrder, getSalesOrders, getSalesOrderById,
     updateSalesOrder, changeSalesOrderStatus, deleteSalesOrder,
+    processPosReturn,
 } from '../controllers/salesOrderController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 import { validate } from '../middleware/validateMiddleware.js';
@@ -9,6 +10,12 @@ import { createSalesOrderSchema, updateSalesOrderSchema } from '../validators/sa
 
 const router = express.Router();
 router.use(protect);
+
+router.post(
+    '/pos-return',
+    authorize('admin', 'manager', 'sales_manager', 'sales_rep'),
+    processPosReturn
+);
 
 router
     .route('/')

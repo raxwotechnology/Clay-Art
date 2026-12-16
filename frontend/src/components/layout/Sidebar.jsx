@@ -27,7 +27,6 @@ const menuItems = [
             { label: 'Suppliers', path: '/suppliers' },
             { label: 'Staff / Users', path: '/users', adminOnly: true },
             { label: 'User Roles', path: '/roles', adminOnly: true },
-            { label: 'Customer Groups', path: '/customer-groups' },
         ],
     },
     {
@@ -40,6 +39,7 @@ const menuItems = [
             { label: 'Sales Orders', path: '/sales-orders' },
             { label: 'Wholesale Prices', path: '/wholesale-prices' },
             { label: 'Invoices', path: '/invoices' },
+            { label: 'Credit Invoices', path: '/credit-invoices' },
             { label: 'Payments Received', path: '/payments' },
             { label: 'Customer Returns', path: '/returns' },
             { label: 'Repairs Workshop', path: '/repairs' },
@@ -100,6 +100,9 @@ const menuItems = [
         id: 'hr',
         icon: Building2,
         children: [
+            { label: 'My Portal (Clock In)', path: '/my-portal' },
+            { label: 'Manager Team', path: '/team' },
+            { label: 'HR Operations & Policies', path: '/hr-operations' },
             { label: 'Employees', path: '/employees' },
             { label: 'Departments', path: '/departments' },
             { label: 'Designations', path: '/designations' },
@@ -115,7 +118,10 @@ const menuItems = [
         label: 'Analytics',
         id: 'analytics',
         icon: BarChart3,
-        path: '/reports',
+        children: [
+            { label: 'Reports & Exports', path: '/reports' },
+            { label: 'AI Forecasting', path: '/ai-analytics' },
+        ],
     },
     {
         label: 'Settings',

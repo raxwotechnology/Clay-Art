@@ -7,13 +7,14 @@ import Cheque from '../models/Cheque.js';
 import BankAccount from '../models/BankAccount.js';
 import { updateCustomerBalance } from './invoiceController.js';
 import { runTransaction } from '../utils/runTransaction.js';
+import { sendPaymentSms } from '../services/smsService.js';
 
 /**
  * POST /api/payments
  * Record a payment (received from customer or paid to supplier)
  */
 export const createPayment = asyncHandler(async (req, res) => {
-    const { direction, customerId, supplierId, allocations = [], ...rest } = req.body;
+    const { direction, customerId, supplierId, allocations = [], sendSms = true, smsPhone, frontendBaseUrl, ...rest } = req.body;
 
     if (direction === 'received' && !customerId) {
         res.status(400); throw new Error('customerId required for received payments');
@@ -122,11 +123,27 @@ export const createPayment = asyncHandler(async (req, res) => {
         });
 
         const populated = await Payment.findById(payment._id)
-            .populate('customerId', 'displayName customerCode')
+            .populate('customerId', 'displayName customerCode primaryContact')
             .populate('supplierId', 'displayName supplierCode')
             .populate('bankAccountId', 'accountName bankName');
 
-        res.status(201).json({ success: true, data: populated });
+        let smsResult;
+        if (direction === 'received' && sendSms !== false) {
+            const firstInvoiceAlloc = allocations.find((a) => a.documentType === 'invoice');
+            const linkedInvoice = firstInvoiceAlloc
+                ? await Invoice.findById(firstInvoiceAlloc.documentId)
+                : null;
+            smsResult = await sendPaymentSms({
+                payment,
+                invoice: linkedInvoice,
+                customer: populated.customerId,
+                phone: smsPhone,
+                frontendBaseUrl,
+                req,
+            });
+        }
+
+        res.status(201).json({ success: true, data: populated, smsResult });
     } catch (err) {
         res.status(400);
         throw new Error(err.message || 'Failed to create payment');

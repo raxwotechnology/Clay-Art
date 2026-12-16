@@ -44,7 +44,11 @@ export default function GrnsPage() {
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['grns'] });
-            toast.success('Goods received successfully');
+            queryClient.invalidateQueries({ queryKey: ['stock'] });
+            queryClient.invalidateQueries({ queryKey: ['products'] });
+            queryClient.invalidateQueries({ queryKey: ['purchaseOrders'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+            toast.success('Goods received and added directly to stock');
             setIsFormOpen(false);
             setItems([{ productId: '', receivedQuantity: 1, unitPrice: 0, discountPercent: 0, discountAmount: 0, freeQuantity: 0 }]);
             setBillDiscountPercent('');

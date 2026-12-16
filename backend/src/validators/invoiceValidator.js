@@ -32,6 +32,13 @@ export const createInvoiceSchema = z.object({
     paymentInstructions: z.string().optional(),
     termsAndConditions: z.string().optional(),
     status: z.enum(['draft', 'approved']).optional(),
+    paymentTerms: z.object({
+        type: z.enum(['advance', 'cod', 'credit']).optional(),
+        creditDays: z.coerce.number().min(0).optional(),
+    }).optional(),
+    sendSms: z.boolean().optional(),
+    smsPhone: z.string().optional(),
+    frontendBaseUrl: z.string().optional(),
 });
 
 export const updateInvoiceSchema = createInvoiceSchema.partial();

@@ -7,6 +7,7 @@ import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Input from '../components/ui/Input';
+import ReportExportButtons from '../components/reports/ReportExportButtons';
 import { financialReportsApi } from '../features/reports/financialReportsApi';
 
 export default function FinancialReportPage() {
@@ -36,9 +37,37 @@ export default function FinancialReportPage() {
                 title="Profit & Loss Report" 
                 description="Overview of your business revenue, costs, and net profit"
                 actions={
-                    <Button variant="outline" onClick={() => navigate('/reports')}>
-                        <ArrowLeft size={16} className="mr-1.5" /> Back to Reports
-                    </Button>
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back to Reports
+                        </Button>
+                        <ReportExportButtons
+                            title="Profit & Loss Report"
+                            subtitle={`Period: ${startDate} to ${endDate}`}
+                            filename={`profit-and-loss-${startDate}-to-${endDate}`}
+                            disabled={!report}
+                            summary={report ? [
+                                { label: 'Total Revenue', value: fmt(report.revenue) },
+                                { label: 'Total Expenses', value: fmt(report.expenses) },
+                                { label: 'Gross Profit', value: fmt(report.grossProfit) },
+                                { label: 'Net Cash Flow', value: fmt(report.netCashFlow) },
+                            ] : []}
+                            sections={report ? [
+                                {
+                                    title: 'Financial Summary',
+                                    headers: ['Line Item', 'Amount (LKR)'],
+                                    rows: [
+                                        ['Total Revenue (Invoiced)', (report.revenue || 0).toFixed(2)],
+                                        ['Total Expenses (Billed)', (report.expenses || 0).toFixed(2)],
+                                        ['Gross Profit', (report.grossProfit || 0).toFixed(2)],
+                                        ['Total Collected', (report.collected || 0).toFixed(2)],
+                                        ['Total Paid', (report.paid || 0).toFixed(2)],
+                                        ['Net Cash Flow', (report.netCashFlow || 0).toFixed(2)],
+                                    ],
+                                },
+                            ] : []}
+                        />
+                    </div>
                 }
             />
 

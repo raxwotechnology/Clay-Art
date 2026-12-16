@@ -7,6 +7,7 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Table from '../../components/ui/Table';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useSalesByProduct } from '../../features/reports/useReports';
 
 export default function SalesByProductReportPage() {
@@ -78,13 +79,33 @@ export default function SalesByProductReportPage() {
         <div>
             <PageHeader title="Sales by Product" description="Product-level sales performance"
                 actions={
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                         <Button variant="outline" onClick={() => navigate('/reports')}>
                             <ArrowLeft size={16} className="mr-1.5" /> Back
                         </Button>
-                        <Button variant="outline" onClick={exportCsv} disabled={products.length === 0}>
-                            <Download size={16} className="mr-1.5" /> Export CSV
-                        </Button>
+                        <ReportExportButtons
+                            title="Sales by Product Report"
+                            subtitle={`Period: ${startDate} to ${endDate}`}
+                            filename={`sales-by-product-${startDate}-to-${endDate}`}
+                            disabled={products.length === 0}
+                            orientation="landscape"
+                            summary={[
+                                { label: 'Products Sold', value: products.length },
+                                { label: 'Total Units Sold', value: fmtNum(totalQty) },
+                                { label: 'Net Revenue', value: fmt(totalRevenue) },
+                            ]}
+                            sections={[
+                                {
+                                    title: 'Product Sales Breakdown',
+                                    headers: ['#', 'Code', 'Product Name', 'Qty Sold', 'Avg Price', 'Gross Rev.', 'Discount', 'Net Rev.', 'Orders'],
+                                    rows: products.map((p, idx) => [
+                                        idx + 1, p.productCode, p.productName, p.quantitySold,
+                                        p.avgPrice.toFixed(2), p.grossRevenue.toFixed(2),
+                                        p.totalDiscount.toFixed(2), p.netRevenue.toFixed(2), p.orderCount,
+                                    ]),
+                                },
+                            ]}
+                        />
                     </div>
                 } />
 

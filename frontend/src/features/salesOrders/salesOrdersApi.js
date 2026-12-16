@@ -4,6 +4,7 @@ export const salesOrdersApi = {
     list: async (params = {}) => (await api.get('/sales-orders', { params })).data,
     getById: async (id) => (await api.get(`/sales-orders/${id}`)).data,
     create: async (data) => (await api.post('/sales-orders', data)).data,
+    posReturn: async (data) => (await api.post('/sales-orders/pos-return', data)).data,
     update: async (id, data) => (await api.put(`/sales-orders/${id}`, data)).data,
     changeStatus: async (id, status, reason) =>
         (await api.patch(`/sales-orders/${id}/status`, { status, reason })).data,

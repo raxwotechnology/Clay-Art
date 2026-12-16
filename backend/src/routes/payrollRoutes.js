@@ -2,7 +2,7 @@ import express from 'express';
 import {
     processPayroll, getPayrolls, getPayrollById,
     approvePayroll, markPayrollPaid,
-    getEmployeePayslip, previewPayslip,
+    getEmployeePayslip, previewPayslip, getMyPayslips,
 } from '../controllers/payrollController.js';
 import { protect, authorize } from '../middleware/authMiddleware.js';
 
@@ -10,6 +10,7 @@ const router = express.Router();
 router.use(protect);
 const hrOnly = authorize('admin', 'manager', 'accountant');
 
+router.get('/my', getMyPayslips);
 router.post('/process', hrOnly, processPayroll);
 router.post('/preview', hrOnly, previewPayslip);
 router.get('/', hrOnly, getPayrolls);

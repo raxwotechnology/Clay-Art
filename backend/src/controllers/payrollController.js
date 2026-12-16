@@ -1,108 +1,11 @@
 import asyncHandler from 'express-async-handler';
 import Payroll from '../models/Payroll.js';
 import Employee from '../models/Employee.js';
-import Attendance from '../models/Attendance.js';
-import LeaveRequest from '../models/LeaveRequest.js';
-import Holiday from '../models/Holiday.js';
-import { calculatePayslip } from '../services/payrollCalculator.js';
-import SalesOrder from '../models/SalesOrder.js';
-import Expense from '../models/Expense.js';
-
-/**
- * Get total sales commission for employee in a month
- */
-const getEmployeeCommission = async (userId, year, month, rate = 0) => {
-    if (!userId || rate <= 0) return 0;
-
-    const start = new Date(year, month - 1, 1);
-    const end = new Date(year, month, 0, 23, 59, 59);
-
-    // Only count invoiced/completed orders for commission
-    const orders = await SalesOrder.find({
-        salesRepId: userId,
-        status: { $in: ['invoiced', 'completed'] },
-        orderDate: { $gte: start, $lte: end },
-    });
-
-    const totalSales = orders.reduce((sum, order) => sum + (order.grandTotal || 0), 0);
-    return +(totalSales * (rate / 100)).toFixed(2);
-};
-
-/**
- * Helper: count working days in a month (excluding Sundays and holidays)
- */
-const countWorkingDays = async (year, month) => {
-    const start = new Date(year, month - 1, 1);
-    const end = new Date(year, month, 0);
-
-    const holidays = await Holiday.find({
-        date: { $gte: start, $lte: end },
-        type: { $in: ['public', 'national', 'poya', 'religious'] },
-    }).select('date');
-
-    const holidayDates = new Set(holidays.map((h) => new Date(h.date).toDateString()));
-
-    let count = 0;
-    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
-        const dayOfWeek = d.getDay();
-        if (dayOfWeek === 0) continue; // Skip Sundays
-        if (holidayDates.has(d.toDateString())) continue;
-        count++;
-    }
-    return count;
-};
-
-/**
- * Get attendance summary for employee in a month
- */
-const getEmployeeMonthAttendance = async (employeeId, year, month) => {
-    const start = new Date(year, month - 1, 1);
-    const end = new Date(year, month, 0, 23, 59, 59);
-
-    const records = await Attendance.find({
-        employeeId,
-        date: { $gte: start, $lte: end },
-    });
-
-    let daysPresent = 0;
-    let daysAbsent = 0;
-    let halfDays = 0;
-    let overtimeMinutes = 0;
-
-    records.forEach((r) => {
-        if (r.status === 'present' || r.status === 'late') daysPresent++;
-        else if (r.status === 'half_day') halfDays++;
-        else if (r.status === 'absent') daysAbsent++;
-        overtimeMinutes += r.overtimeMinutes || 0;
-    });
-
-    // Get approved leaves in this period
-    const approvedLeaves = await LeaveRequest.find({
-        employeeId, status: 'approved',
-        fromDate: { $lte: end },
-        toDate: { $gte: start },
-    });
-
-    let leaveDays = 0;
-    let unpaidLeaveDays = 0;
-    approvedLeaves.forEach((l) => {
-        // Calculate overlap
-        const lFrom = new Date(Math.max(l.fromDate, start));
-        const lTo = new Date(Math.min(l.toDate, end));
-        const overlapDays = Math.max(0, Math.floor((lTo - lFrom) / (1000 * 60 * 60 * 24)) + 1);
-        const actualDays = l.isHalfDay ? Math.min(0.5, overlapDays) : overlapDays;
-        leaveDays += actualDays;
-        if (l.leaveType === 'unpaid') unpaidLeaveDays += actualDays;
-    });
-
-    return {
-        daysPresent: daysPresent + halfDays * 0.5,
-        daysAbsent,
-        leaveDays,
-        unpaidLeaveDays,
-        overtimeHours: +(overtimeMinutes / 60).toFixed(2),
-    };
-};
+import {
+    countWorkingDays,
+    getEmployeeMonthAttendance,
+    computeEmployeePayslipSnapshot,
+} from '../services/payrollSyncService.js';
 
 /**
  * POST /api/payroll/process
@@ -140,76 +43,14 @@ export const processPayroll = asyncHandler(async (req, res) => {
     for (const emp of employees) {
         if (!emp.basicSalary || emp.basicSalary <= 0) continue; // skip if no basic salary set
 
-        const [attendance, commission] = await Promise.all([
-            getEmployeeMonthAttendance(emp._id, periodYear, periodMonth),
-            getEmployeeCommission(emp.userId, periodYear, periodMonth, emp.commissionRate || 0),
-        ]);
-
-        // Build earnings from salary structure
-        const structureEarnings = [];
-        if (emp.salaryStructureId?.components) {
-            emp.salaryStructureId.components
-                .filter((c) => c.type === 'earning')
-                .forEach((c) => {
-                    let amount = 0;
-                    if (c.calculationType === 'fixed') amount = c.amount || 0;
-                    else if (c.calculationType === 'percentage_of_basic') amount = (emp.basicSalary * (c.percentage || 0)) / 100;
-                    structureEarnings.push({
-                        name: c.name,
-                        amount,
-                        type: 'allowance',
-                        isTaxable: c.isTaxable !== false,
-                        isEpfable: true,
-                    });
-                });
-        }
-
-        // Add sales commission if any
-        if (commission > 0) {
-            structureEarnings.push({
-                name: 'Sales Commission',
-                amount: commission,
-                type: 'bonus',
-                isTaxable: true,
-                isEpfable: false,
-            });
-        }
-
-        const calc = calculatePayslip({
-            basicSalary: emp.basicSalary,
-            earnings: structureEarnings,
-            otherDeductions: [], // advances/loans can be added per-employee later
-            attendance: {
-                workingDays,
-                daysPresent: attendance.daysPresent,
-                unpaidLeaveDays: attendance.unpaidLeaveDays,
-                overtimeHours: attendance.overtimeHours,
-            },
-            overtimeRate: overtimeRatePerHour,
-        });
-
-        payslips.push({
-            employeeId: emp._id,
-            employeeCode: emp.employeeCode,
-            employeeName: emp.fullName,
+        const snap = await computeEmployeePayslipSnapshot({
+            emp,
+            year: periodYear,
+            month: periodMonth,
             workingDays,
-            daysPresent: attendance.daysPresent,
-            daysAbsent: attendance.daysAbsent,
-            leaveDays: attendance.leaveDays,
-            unpaidLeaveDays: attendance.unpaidLeaveDays,
-            overtimeHours: attendance.overtimeHours,
-            basicSalary: emp.basicSalary,
-            earnings: calc.earnings,
-            grossEarnings: calc.grossEarnings,
-            deductions: calc.deductions,
-            totalDeductions: calc.totalDeductions,
-            epfEmployeeContribution: calc.epfEmployeeContribution,
-            epfEmployerContribution: calc.epfEmployerContribution,
-            etfContribution: calc.etfContribution,
-            apitAmount: calc.apitAmount,
-            netPay: calc.netPay,
-            paymentStatus: 'pending',
+            overtimeRatePerHour,
         });
+        payslips.push(snap);
     }
 
     const periodStartDate = new Date(periodYear, periodMonth - 1, 1);
@@ -353,41 +194,44 @@ export const previewPayslip = asyncHandler(async (req, res) => {
     if (!emp) { res.status(404); throw new Error('Employee not found'); }
 
     const workingDays = await countWorkingDays(periodYear, periodMonth);
-    const [attendance, commission] = await Promise.all([
+    const [attendance, calc] = await Promise.all([
         getEmployeeMonthAttendance(emp._id, periodYear, periodMonth),
-        getEmployeeCommission(emp.userId, periodYear, periodMonth, emp.commissionRate || 0),
+        computeEmployeePayslipSnapshot({ emp, year: periodYear, month: periodMonth, workingDays, overtimeRatePerHour }),
     ]);
-
-    const structureEarnings = [];
-    if (emp.salaryStructureId?.components) {
-        emp.salaryStructureId.components
-            .filter((c) => c.type === 'earning')
-            .forEach((c) => {
-                let amount = 0;
-                if (c.calculationType === 'fixed') amount = c.amount || 0;
-                else if (c.calculationType === 'percentage_of_basic') amount = (emp.basicSalary * (c.percentage || 0)) / 100;
-                structureEarnings.push({ name: c.name, amount });
-            });
-    }
-
-    if (commission > 0) {
-        structureEarnings.push({ name: 'Sales Commission', amount: commission });
-    }
-
-    const calc = calculatePayslip({
-        basicSalary: emp.basicSalary,
-        earnings: structureEarnings,
-        attendance: {
-            workingDays,
-            daysPresent: attendance.daysPresent,
-            unpaidLeaveDays: attendance.unpaidLeaveDays,
-            overtimeHours: attendance.overtimeHours,
-        },
-        overtimeRate: overtimeRatePerHour,
-    });
 
     res.json({
         success: true,
         data: { employee: emp, workingDays, attendance, calculation: calc },
     });
+});
+
+/**
+ * GET /api/payroll/my
+ * Get payslips belonging to the currently logged-in employee
+ */
+export const getMyPayslips = asyncHandler(async (req, res) => {
+    const emp = await Employee.findOne({ userId: req.user._id });
+    if (!emp) {
+        return res.json({ success: true, data: [] });
+    }
+
+    const payrolls = await Payroll.find({
+        'payslips.employeeId': emp._id,
+        status: { $in: ['processed', 'approved', 'paid', 'closed'] },
+    }).sort({ periodYear: -1, periodMonth: -1 });
+
+    const mySlips = payrolls.map((pr) => {
+        const slip = pr.payslips.find((p) => p.employeeId.toString() === emp._id.toString());
+        return {
+            payrollId: pr._id,
+            payrollNumber: pr.payrollNumber,
+            periodMonth: pr.periodMonth,
+            periodYear: pr.periodYear,
+            payrollStatus: pr.status,
+            employeeId: emp._id,
+            ...slip?.toObject?.(),
+        };
+    });
+
+    res.json({ success: true, data: mySlips });
 });

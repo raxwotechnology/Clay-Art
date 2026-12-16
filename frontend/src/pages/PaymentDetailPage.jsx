@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Trash2, Edit } from 'lucide-react';
+import { ArrowLeft, Trash2, Printer } from 'lucide-react';
 
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
@@ -49,6 +49,9 @@ export default function PaymentDetailPage() {
                     <div className="flex flex-wrap gap-2">
                         <Button variant="outline" onClick={() => navigate('/payments')}>
                             <ArrowLeft size={16} className="mr-1.5" /> Back
+                        </Button>
+                        <Button variant="primary" onClick={() => navigate(`/payments/${id}/receipt`)}>
+                            <Printer size={16} className="mr-1.5" /> Official Receipt
                         </Button>
                         <Button variant="danger" onClick={() => setIsDeleteDialogOpen(true)} loading={deleteMutation.isPending}>
                             <Trash2 size={16} className="mr-1.5" /> Delete

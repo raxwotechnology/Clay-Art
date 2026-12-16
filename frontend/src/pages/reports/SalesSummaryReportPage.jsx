@@ -13,6 +13,7 @@ import KpiCard from '../../components/ui/KpiCard';
 import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
 import Badge from '../../components/ui/Badge';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useSalesSummary, useSalesTrend } from '../../features/reports/useReports';
 
 export default function SalesSummaryReportPage() {
@@ -55,9 +56,37 @@ export default function SalesSummaryReportPage() {
     return (
         <div>
             <PageHeader title="Sales Summary Report" description="Overall sales performance"
-                actions={<Button variant="outline" onClick={() => navigate('/reports')}>
-                    <ArrowLeft size={16} className="mr-1.5" /> Back to Reports
-                </Button>} />
+                actions={
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back to Reports
+                        </Button>
+                        <ReportExportButtons
+                            title="Sales Summary Report"
+                            subtitle={`Period: ${startDate} to ${endDate} (Grouped by ${groupBy})`}
+                            filename={`sales-summary-${startDate}-to-${endDate}`}
+                            disabled={!s}
+                            summary={s ? [
+                                { label: 'Total Orders', value: s.orders.totalOrders },
+                                { label: 'Gross Order Value', value: fmt(s.orders.totalValue) },
+                                { label: 'Invoiced', value: fmt(s.invoices.total) },
+                                { label: 'Collected', value: fmt(s.payments.collected) },
+                            ] : []}
+                            sections={s ? [
+                                {
+                                    title: 'Order Trend',
+                                    headers: ['Period', 'Order Count', 'Orders Value (LKR)'],
+                                    rows: (trendData?.data || []).map((t) => [t.label, t.count, (t.total || 0).toFixed(2)]),
+                                },
+                                {
+                                    title: 'Status Breakdown',
+                                    headers: ['Status', 'Count', 'Value (LKR)'],
+                                    rows: (s.statusBreakdown || []).map((st) => [st._id, st.count, (st.value || 0).toFixed(2)]),
+                                },
+                            ] : []}
+                        />
+                    </div>
+                } />
 
             <Card className="p-4 mb-6">
                 <div className="flex flex-wrap items-end gap-3">

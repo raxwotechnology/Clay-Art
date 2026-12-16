@@ -10,11 +10,17 @@ const attendanceSchema = new mongoose.Schema({
 
     checkInTime: Date,
     checkOutTime: Date,
+    breakTimes: [{
+        startTime: { type: Date, required: true },
+        endTime: { type: Date },
+    }],
+    breakMinutes: { type: Number, default: 0 },
     totalWorkedMinutes: { type: Number, default: 0 },
 
     lateMinutes: { type: Number, default: 0 },
     earlyLeaveMinutes: { type: Number, default: 0 },
     overtimeMinutes: { type: Number, default: 0 },
+    missingHours: { type: Number, default: 0 },
 
     status: {
         type: String,

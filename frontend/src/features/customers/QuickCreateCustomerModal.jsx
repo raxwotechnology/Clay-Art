@@ -5,7 +5,7 @@ import Modal from '../../components/ui/Modal';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Select from '../../components/ui/Select';
-import { useCreateCustomer, useUpdateCustomer, useCustomerGroups } from './useCustomers';
+import { useCreateCustomer, useUpdateCustomer } from './useCustomers';
 
 /**
  * Lightweight modal to quickly create/edit a customer with minimum required fields.
@@ -50,8 +50,6 @@ export default function QuickCreateCustomerModal({ isOpen, onClose, onCreated, o
 
     const createMutation = useCreateCustomer();
     const updateMutation = useUpdateCustomer();
-    const { data: groupsData } = useCustomerGroups({ isActive: 'true' });
-    const groups = groupsData?.data || [];
 
     const submit = async () => {
         if (!form.displayName) { toast.error('Customer name required'); return; }
@@ -117,11 +115,6 @@ export default function QuickCreateCustomerModal({ isOpen, onClose, onCreated, o
                         <Input label="Legal Name (optional)" placeholder="Same as display name"
                             value={form.legalName}
                             onChange={(e) => setForm((f) => ({ ...f, legalName: e.target.value }))} />
-
-                        <Select label="Customer Group" placeholder="None"
-                            options={groups.map((g) => ({ value: g._id, label: g.name }))}
-                            value={form.customerGroupId}
-                            onChange={(e) => setForm((f) => ({ ...f, customerGroupId: e.target.value }))} />
 
                         <Input label="Email" type="email"
                             value={form.email}

@@ -8,6 +8,7 @@ import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Table from '../../components/ui/Table';
 import Badge from '../../components/ui/Badge';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useStockMovement } from '../../features/reports/useReports';
 
 export default function StockMovementReportPage() {
@@ -50,9 +51,39 @@ export default function StockMovementReportPage() {
     return (
         <div>
             <PageHeader title="Stock Movement Log" description="All inventory changes audit trail"
-                actions={<Button variant="outline" onClick={() => navigate('/reports')}>
-                    <ArrowLeft size={16} className="mr-1.5" /> Back
-                </Button>} />
+                actions={
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back
+                        </Button>
+                        <ReportExportButtons
+                            title="Stock Movement Audit Log"
+                            subtitle={`Period: ${startDate} to ${endDate}`}
+                            filename={`stock-movements-${startDate}-to-${endDate}`}
+                            disabled={movements.length === 0}
+                            orientation="landscape"
+                            summary={[{ label: 'Total Movements', value: movements.length }]}
+                            sections={[
+                                {
+                                    title: 'Stock Movements',
+                                    headers: ['Date', 'Ref', 'Product', 'Warehouse', 'Type', 'Dir', 'Qty', 'Balance', 'Source', 'By'],
+                                    rows: movements.map((r) => [
+                                        new Date(r.createdAt).toLocaleString('en-LK', { dateStyle: 'short', timeStyle: 'short' }),
+                                        r.movementNumber,
+                                        r.productId?.name || r.productName,
+                                        r.warehouseId?.name || '—',
+                                        r.movementType?.replace(/_/g, ' '),
+                                        r.direction?.toUpperCase(),
+                                        r.quantity,
+                                        r.balanceAfter,
+                                        r.sourceDocument?.number || '—',
+                                        r.performedBy ? `${r.performedBy.firstName} ${r.performedBy.lastName}` : '—',
+                                    ]),
+                                },
+                            ]}
+                        />
+                    </div>
+                } />
 
             <Card className="p-4 mb-4">
                 <div className="flex gap-3">

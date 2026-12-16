@@ -18,6 +18,7 @@ export const createSalesOrder = asyncHandler(async (req, res) => {
     const {
         customerId, items, shippingAddressLabel, creditOverride, creditOverrideReason,
         receiptDelivery, smsPhone, frontendBaseUrl,
+        returnItems = [], returnRefundMethod = 'cash',
         ...rest
     } = req.body;
 
@@ -200,53 +201,189 @@ export const createSalesOrder = asyncHandler(async (req, res) => {
                     createdBy: req.user._id,
                     session,
                 });
-                
-                // Fetch Payment model dynamically to avoid circular dependencies if any
+
+                // Fetch models dynamically to avoid circular dependencies
                 const Payment = (await import('../models/Payment.js')).default;
                 const PosSession = (await import('../models/PosSession.js')).default;
                 const BankAccount = (await import('../models/BankAccount.js')).default;
 
+                // Handle POS Return + Exchange if returnItems are included
+                let returnCreditTotal = 0;
+                if (Array.isArray(returnItems) && returnItems.length > 0) {
+                    const CustomerReturn = (await import('../models/CustomerReturn.js')).default;
+                    const DamageRecord = (await import('../models/DamageRecord.js')).default;
+                    const CreditNote = (await import('../models/CreditNote.js')).default;
+
+                    const retProdIds = returnItems.map((r) => r.productId);
+                    const retProducts = await Product.find({ _id: { $in: retProdIds } }).session(session);
+                    const retPMap = new Map(retProducts.map((p) => [p._id.toString(), p]));
+
+                    const enrichedRetItems = returnItems.map((ri) => {
+                        const p = retPMap.get(ri.productId.toString());
+                        if (!p) throw new Error(`Return product ${ri.productId} not found`);
+                        const qty = +ri.quantityReturned || 0;
+                        const price = +ri.unitPrice ?? p.basePrice ?? 0;
+                        const cond = ri.condition === 'damaged' ? 'damaged' : 'resellable';
+                        return {
+                            productId: p._id,
+                            productCode: p.productCode,
+                            productName: p.name,
+                            unitOfMeasure: p.unitOfMeasure,
+                            quantityReturned: qty,
+                            unitPrice: price,
+                            reason: ri.reason || 'other',
+                            condition: cond,
+                            disposition: cond === 'damaged' ? 'scrap' : 'restock',
+                            refundable: true,
+                            refundAmount: +(qty * price).toFixed(2),
+                            invoiceId: invoice._id,
+                            salesOrderId: order._id,
+                        };
+                    });
+
+                    const retDoc = new CustomerReturn({
+                        customerId: order.customerId,
+                        customerSnapshot: {
+                            name: customer.displayName,
+                            code: customer.customerCode,
+                            phone: order.customerSnapshot.phone,
+                        },
+                        salesOrderIds: [order._id],
+                        invoiceIds: [invoice._id],
+                        returnToWarehouseId: warehouse._id,
+                        items: enrichedRetItems,
+                        status: 'completed',
+                        refundMethod: 'exchange',
+                        approvedBy: req.user._id,
+                        approvedAt: new Date(),
+                        receivedBy: req.user._id,
+                        receivedDate: new Date(),
+                        completedDate: new Date(),
+                        createdBy: req.user._id,
+                    });
+                    await retDoc.save({ session });
+
+                    for (const item of retDoc.items) {
+                        if (item.disposition === 'restock') {
+                            const prod = retPMap.get(item.productId.toString());
+                            const stRes = await increaseStock({
+                                productId: item.productId,
+                                warehouseId: warehouse._id,
+                                quantity: item.quantityReturned,
+                                costPerUnit: prod?.costs?.averageCost || prod?.costs?.lastPurchaseCost || item.unitPrice,
+                                movementType: 'sale_return',
+                                sourceDocument: { type: 'customer_return', id: retDoc._id, number: retDoc.rmaNumber },
+                                reason: `POS Return/Exchange (${retDoc.rmaNumber})`,
+                                userId: req.user._id,
+                                session,
+                            });
+                            item.stockMovementId = stRes.movement._id;
+                            item.restockedAt = new Date();
+                            item.restockedToWarehouseId = warehouse._id;
+                        } else if (item.disposition === 'scrap') {
+                            const dmg = new DamageRecord({
+                                productId: item.productId,
+                                productCode: item.productCode,
+                                productName: item.productName,
+                                quantity: item.quantityReturned,
+                                unitOfMeasure: item.unitOfMeasure,
+                                costPerUnit: item.unitPrice,
+                                warehouseId: warehouse._id,
+                                source: 'customer_return',
+                                damageType: 'physical_damage',
+                                severity: 'moderate',
+                                description: `POS Damaged Return (${retDoc.rmaNumber})`,
+                                reportedBy: req.user._id,
+                                status: 'approved',
+                                approvedBy: req.user._id,
+                                approvedAt: new Date(),
+                            });
+                            await dmg.save({ session });
+                            item.damageRecordId = dmg._id;
+                        }
+                    }
+                    await retDoc.save({ session });
+
+                    returnCreditTotal = retDoc.netRefundAmount || enrichedRetItems.reduce((s, i) => s + i.refundAmount, 0);
+
+                    if (returnCreditTotal > invoice.grandTotal) {
+                        const excess = +(returnCreditTotal - invoice.grandTotal).toFixed(2);
+                        if (returnRefundMethod === 'credit_note') {
+                            const cn = new CreditNote({
+                                customerId: order.customerId,
+                                customerSnapshot: retDoc.customerSnapshot,
+                                customerReturnId: retDoc._id,
+                                invoiceId: invoice._id,
+                                reason: 'return',
+                                amount: excess,
+                                status: 'issued',
+                                issuedBy: req.user._id,
+                                issuedAt: new Date(),
+                                createdBy: req.user._id,
+                            });
+                            await cn.save({ session });
+                        } else {
+                            const refundPay = new Payment({
+                                direction: 'paid',
+                                customerId: order.customerId,
+                                partyName: order.customerSnapshot.name,
+                                amount: excess,
+                                method: 'cash',
+                                status: 'cleared',
+                                notes: `POS Exchange excess refund (${retDoc.rmaNumber})`,
+                                receivedBy: req.user._id,
+                                createdBy: req.user._id,
+                            });
+                            await refundPay.save({ session });
+                        }
+                    }
+                }
+
+                const creditApplied = Math.min(invoice.grandTotal, returnCreditTotal);
+                const netPayable = +(invoice.grandTotal - creditApplied).toFixed(2);
                 const payMethod = order.paymentMethod || 'cash';
 
-                // Update BankAccount balance (for card, bank_transfer, cash)
                 let receivingAccountId = order.bankAccountId;
                 if (!receivingAccountId) {
                     const defaultAcc = await BankAccount.findOne({ category: 'received', isActive: true }).session(session);
                     if (defaultAcc) receivingAccountId = defaultAcc._id;
                 }
 
-                if (receivingAccountId) {
-                    const accDoc = await BankAccount.findById(receivingAccountId).session(session);
-                    if (accDoc) {
-                        accDoc.currentBalance = +(accDoc.currentBalance + invoice.grandTotal).toFixed(2);
-                        await accDoc.save({ session });
+                if (netPayable > 0) {
+                    if (receivingAccountId) {
+                        const accDoc = await BankAccount.findById(receivingAccountId).session(session);
+                        if (accDoc) {
+                            accDoc.currentBalance = +(accDoc.currentBalance + netPayable).toFixed(2);
+                            await accDoc.save({ session });
+                        }
                     }
+
+                    const payment = new Payment({
+                        direction: 'received',
+                        customerId: order.customerId,
+                        partyName: order.customerSnapshot.name,
+                        amount: netPayable,
+                        method: payMethod,
+                        bankAccountId: receivingAccountId,
+                        transactionReference: order.transactionReference,
+                        bankName: order.bankName,
+                        chequeNumber: order.chequeNumber,
+                        chequeDate: order.chequeDate,
+                        allocations: [{
+                            documentType: 'invoice',
+                            documentId: invoice._id,
+                            documentNumber: invoice.invoiceNumber,
+                            amount: netPayable,
+                        }],
+                        status: 'cleared',
+                        receivedBy: req.user._id,
+                        createdBy: req.user._id,
+                    });
+                    await payment.save({ session });
                 }
-                
-                const payment = new Payment({
-                    direction: 'received',
-                    customerId: order.customerId,
-                    partyName: order.customerSnapshot.name,
-                    amount: invoice.grandTotal,
-                    method: payMethod,
-                    bankAccountId: receivingAccountId,
-                    transactionReference: order.transactionReference,
-                    bankName: order.bankName,
-                    chequeNumber: order.chequeNumber,
-                    chequeDate: order.chequeDate,
-                    allocations: [{
-                        documentType: 'invoice',
-                        documentId: invoice._id,
-                        documentNumber: invoice.invoiceNumber,
-                        amount: invoice.grandTotal
-                    }],
-                    status: 'cleared',
-                    receivedBy: req.user._id,
-                    createdBy: req.user._id
-                });
-                await payment.save({ session });
-                
+
                 // Update Invoice payment status & method details
+                invoice.returnCreditApplied = +creditApplied.toFixed(2);
                 invoice.amountPaid = invoice.grandTotal;
                 invoice.balanceDue = 0;
                 invoice.paymentStatus = 'paid';
@@ -257,24 +394,24 @@ export const createSalesOrder = asyncHandler(async (req, res) => {
                 invoice.chequeNumber = order.chequeNumber;
                 invoice.chequeDate = order.chequeDate;
                 invoice.bankAccountId = receivingAccountId;
-                invoice.cashReceived = payMethod === 'cash' ? (order.cashReceived || invoice.grandTotal) : invoice.grandTotal;
+                invoice.cashReceived = payMethod === 'cash' ? (order.cashReceived ?? netPayable) : netPayable;
                 invoice.changeReturned = payMethod === 'cash' ? (order.changeReturned || 0) : 0;
                 await invoice.save({ session });
 
                 // Recalculate customer credit balance to reflect payment
                 await updateCustomerBalance(order.customerId, session);
-                
-                // Update PosSession totals
+
+                // Update PosSession totals with net cash/card/bank/cheque received
                 const activeSession = await PosSession.findOne({ userId: req.user._id, status: 'open' }).session(session);
-                if (activeSession) {
+                if (activeSession && netPayable > 0) {
                     if (payMethod === 'cash') {
-                        activeSession.cashSales = (activeSession.cashSales || 0) + invoice.grandTotal;
+                        activeSession.cashSales = (activeSession.cashSales || 0) + netPayable;
                     } else if (payMethod === 'card') {
-                        activeSession.cardSales = (activeSession.cardSales || 0) + invoice.grandTotal;
+                        activeSession.cardSales = (activeSession.cardSales || 0) + netPayable;
                     } else if (payMethod === 'bank_transfer') {
-                        activeSession.bankSales = (activeSession.bankSales || 0) + invoice.grandTotal;
+                        activeSession.bankSales = (activeSession.bankSales || 0) + netPayable;
                     } else if (payMethod === 'cheque') {
-                        activeSession.chequeSales = (activeSession.chequeSales || 0) + invoice.grandTotal;
+                        activeSession.chequeSales = (activeSession.chequeSales || 0) + netPayable;
                     }
                     await activeSession.save({ session });
                 }
@@ -609,4 +746,175 @@ export const deleteSalesOrder = asyncHandler(async (req, res) => {
     await order.save();
 
     res.json({ success: true, message: 'Draft order deleted' });
+});
+
+/**
+ * POST /api/sales-orders/pos-return
+ * Standalone POS Return (no new purchase items) — restocks or logs damage & refunds/credits customer
+ */
+export const processPosReturn = asyncHandler(async (req, res) => {
+    const {
+        customerId,
+        warehouseId,
+        returnItems = [],
+        refundMethod = 'cash',
+        notes,
+    } = req.body;
+
+    if (!customerId) { res.status(400); throw new Error('Customer is required'); }
+    if (!warehouseId) { res.status(400); throw new Error('Warehouse is required'); }
+    if (!Array.isArray(returnItems) || returnItems.length === 0) {
+        res.status(400);
+        throw new Error('At least one return item is required');
+    }
+
+    const customer = await Customer.findById(customerId);
+    if (!customer) { res.status(404); throw new Error('Customer not found'); }
+
+    const warehouse = await Warehouse.findById(warehouseId);
+    if (!warehouse) { res.status(404); throw new Error('Warehouse not found'); }
+
+    let createdReturn;
+    let createdCreditNote;
+
+    try {
+        await runTransaction(async (session) => {
+            const CustomerReturn = (await import('../models/CustomerReturn.js')).default;
+            const DamageRecord = (await import('../models/DamageRecord.js')).default;
+            const CreditNote = (await import('../models/CreditNote.js')).default;
+            const Payment = (await import('../models/Payment.js')).default;
+
+            const prodIds = returnItems.map((i) => i.productId);
+            const products = await Product.find({ _id: { $in: prodIds } }).session(session);
+            const pMap = new Map(products.map((p) => [p._id.toString(), p]));
+
+            const enrichedItems = returnItems.map((ri) => {
+                const p = pMap.get(ri.productId.toString());
+                if (!p) throw new Error(`Product ${ri.productId} not found`);
+                const qty = +ri.quantityReturned || 0;
+                const price = +ri.unitPrice ?? p.basePrice ?? 0;
+                const cond = ri.condition === 'damaged' ? 'damaged' : 'resellable';
+                return {
+                    productId: p._id,
+                    productCode: p.productCode,
+                    productName: p.name,
+                    unitOfMeasure: p.unitOfMeasure,
+                    quantityReturned: qty,
+                    unitPrice: price,
+                    reason: ri.reason || 'other',
+                    condition: cond,
+                    disposition: cond === 'damaged' ? 'scrap' : 'restock',
+                    refundable: true,
+                    refundAmount: +(qty * price).toFixed(2),
+                };
+            });
+
+            createdReturn = new CustomerReturn({
+                customerId: customer._id,
+                customerSnapshot: {
+                    name: customer.displayName,
+                    code: customer.customerCode,
+                    phone: customer.primaryContact?.phone,
+                },
+                returnToWarehouseId: warehouse._id,
+                items: enrichedItems,
+                status: 'completed',
+                refundMethod: refundMethod === 'credit_note' ? 'credit_note' : 'cash',
+                notes,
+                approvedBy: req.user._id,
+                approvedAt: new Date(),
+                receivedBy: req.user._id,
+                receivedDate: new Date(),
+                completedDate: new Date(),
+                createdBy: req.user._id,
+            });
+            await createdReturn.save({ session });
+
+            for (const item of createdReturn.items) {
+                if (item.disposition === 'restock') {
+                    const prod = pMap.get(item.productId.toString());
+                    const stRes = await increaseStock({
+                        productId: item.productId,
+                        warehouseId: warehouse._id,
+                        quantity: item.quantityReturned,
+                        costPerUnit: prod?.costs?.averageCost || prod?.costs?.lastPurchaseCost || item.unitPrice,
+                        movementType: 'sale_return',
+                        sourceDocument: { type: 'customer_return', id: createdReturn._id, number: createdReturn.rmaNumber },
+                        reason: `POS Return (${createdReturn.rmaNumber})`,
+                        userId: req.user._id,
+                        session,
+                    });
+                    item.stockMovementId = stRes.movement._id;
+                    item.restockedAt = new Date();
+                    item.restockedToWarehouseId = warehouse._id;
+                } else if (item.disposition === 'scrap') {
+                    const dmg = new DamageRecord({
+                        productId: item.productId,
+                        productCode: item.productCode,
+                        productName: item.productName,
+                        quantity: item.quantityReturned,
+                        unitOfMeasure: item.unitOfMeasure,
+                        costPerUnit: item.unitPrice,
+                        warehouseId: warehouse._id,
+                        source: 'customer_return',
+                        damageType: 'physical_damage',
+                        severity: 'moderate',
+                        description: `POS Damaged Return (${createdReturn.rmaNumber})`,
+                        reportedBy: req.user._id,
+                        status: 'approved',
+                        approvedBy: req.user._id,
+                        approvedAt: new Date(),
+                    });
+                    await dmg.save({ session });
+                    item.damageRecordId = dmg._id;
+                }
+            }
+
+            const totalRefund = createdReturn.netRefundAmount || enrichedItems.reduce((s, i) => s + i.refundAmount, 0);
+
+            if (totalRefund > 0) {
+                if (refundMethod === 'credit_note') {
+                    createdCreditNote = new CreditNote({
+                        customerId: customer._id,
+                        customerSnapshot: createdReturn.customerSnapshot,
+                        customerReturnId: createdReturn._id,
+                        reason: 'return',
+                        amount: totalRefund,
+                        status: 'issued',
+                        issuedBy: req.user._id,
+                        issuedAt: new Date(),
+                        createdBy: req.user._id,
+                    });
+                    await createdCreditNote.save({ session });
+                    createdReturn.creditNoteId = createdCreditNote._id;
+                } else {
+                    const refundPayment = new Payment({
+                        direction: 'paid',
+                        customerId: customer._id,
+                        partyName: customer.displayName,
+                        amount: totalRefund,
+                        method: 'cash',
+                        status: 'cleared',
+                        notes: `POS Cash Refund (${createdReturn.rmaNumber})`,
+                        receivedBy: req.user._id,
+                        createdBy: req.user._id,
+                    });
+                    await refundPayment.save({ session });
+                    createdReturn.refundPaymentId = refundPayment._id;
+                }
+            }
+
+            await createdReturn.save({ session });
+        });
+
+        res.status(201).json({
+            success: true,
+            message: `POS Return ${createdReturn.rmaNumber} processed successfully`,
+            data: createdReturn,
+            creditNote: createdCreditNote,
+        });
+    } catch (err) {
+        res.status(400);
+        throw new Error(err.message || 'Failed to process POS return');
+    }
 });

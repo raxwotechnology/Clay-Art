@@ -6,7 +6,6 @@ import ProductsPage from './pages/ProductsPage';
 import CategoriesPage from './pages/CategoriesPage';
 import BrandsPage from './pages/BrandsPage';
 import CustomersPage from './pages/CustomersPage';
-import CustomerGroupsPage from './pages/CustomerGroupsPage';
 import SalesOrdersPage from './pages/SalesOrdersPage';
 import SalesOrderFormPage from './pages/SalesOrderFormPage';
 import SalesOrderDetailPage from './pages/SalesOrderDetailPage';
@@ -95,6 +94,12 @@ import ProtectedRoute from './components/ProtectedRoute';
 import AppLayout from './components/layout/AppLayout';
 import ReceiptPrintPage from './pages/ReceiptPrintPage';
 import PublicBillPage from './pages/PublicBillPage';
+import CreditInvoicesPage from './pages/CreditInvoicesPage';
+import PaymentReceiptPage from './pages/PaymentReceiptPage';
+import AiAnalyticsPage from './pages/AiAnalyticsPage';
+import EmployeePortalPage from './pages/EmployeePortalPage';
+import HrOperationsPage from './pages/HrOperationsPage';
+import ManagerTeamPage from './pages/ManagerTeamPage';
 
 function App() {
   return (
@@ -133,7 +138,6 @@ function App() {
         <Route path="/categories" element={<CategoriesPage />} />
         <Route path="/brands" element={<BrandsPage />} />
         <Route path="/customers" element={<CustomersPage />} />
-        <Route path="/customer-groups" element={<CustomerGroupsPage />} />
         <Route path="/sales-orders" element={<SalesOrdersPage />} />
         <Route path="/sales-orders/new" element={<SalesOrderFormPage />} />
         <Route path="/sales-orders/:id" element={<SalesOrderDetailPage />} />
@@ -150,6 +154,7 @@ function App() {
         <Route path="/purchase-orders/new" element={<PurchaseOrderFormPage />} />
         <Route path="/purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
         <Route path="/invoices" element={<InvoicesPage />} />
+        <Route path="/credit-invoices" element={<CreditInvoicesPage />} />
         <Route path="/invoices/new" element={<InvoiceFormPage />} />
         <Route path="/invoices/from-sales-order" element={<InvoiceFromSalesOrderPage />} />
         <Route path="/invoices/:id" element={<InvoiceDetailPage />} />
@@ -164,6 +169,7 @@ function App() {
         <Route path="/expenses" element={<ExpensesPage />} />
         <Route path="/payments/new" element={<PaymentFormPage />} />
         <Route path="/payments/:id" element={<PaymentDetailPage />} />
+        <Route path="/payments/:id/receipt" element={<PaymentReceiptPage />} />
         <Route path="/boms" element={<BomsPage />} />
         <Route path="/boms/new" element={<BomFormPage />} />
         <Route path="/boms/:id" element={<BomDetailPage />} />
@@ -196,8 +202,12 @@ function App() {
         <Route path="/payroll" element={<PayrollsPage />} />
         <Route path="/payroll/:id" element={<PayrollDetailPage />} />
         <Route path="/payroll/:payrollId/payslip/:employeeId" element={<PayslipDetailPage />} />
+        <Route path="/my-portal" element={<EmployeePortalPage />} />
+        <Route path="/hr-operations" element={<HrOperationsPage />} />
+        <Route path="/team" element={<ManagerTeamPage />} />
 
         <Route path="/reports" element={<ReportsPage />} />
+        <Route path="/ai-analytics" element={<AiAnalyticsPage />} />
         <Route path="/reports/financial" element={<FinancialReportPage />} />
         <Route path="/reports/sales" element={<SalesSummaryReportPage />} />
         <Route path="/reports/sales-by-product" element={<SalesByProductReportPage />} />

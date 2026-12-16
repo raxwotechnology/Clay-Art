@@ -8,6 +8,7 @@ import Input from '../../components/ui/Input';
 import Table from '../../components/ui/Table';
 import KpiCard from '../../components/ui/KpiCard';
 import Badge from '../../components/ui/Badge';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import {
     useHeadcountReport, useAttendanceReport, useLeavePatternsReport, usePayrollSummaryReport,
 } from '../../features/reports/useReports';
@@ -36,9 +37,40 @@ export default function HrReportsPage() {
     return (
         <div>
             <PageHeader title="HR Reports" description="Headcount, attendance, leave patterns, payroll"
-                actions={<Button variant="outline" onClick={() => navigate('/reports')}>
-                    <ArrowLeft size={16} className="mr-1.5" /> Back
-                </Button>} />
+                actions={
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back
+                        </Button>
+                        <ReportExportButtons
+                            title="HR & Payroll Summary Report"
+                            subtitle={`Attendance: ${startDate} to ${endDate} | Year: ${year}`}
+                            filename={`hr-report-${year}`}
+                            disabled={!head && !att}
+                            orientation="landscape"
+                            summary={head ? [
+                                { label: 'Total Employees', value: head.total },
+                                { label: 'Departments', value: head.byDepartment.length },
+                                { label: 'Active', value: head.byStatus.find((s) => s._id === 'active')?.count || 0 },
+                            ] : []}
+                            sections={[
+                                ...(head?.byDepartment?.length ? [{
+                                    title: 'Headcount by Department',
+                                    headers: ['Department', 'Headcount'],
+                                    rows: head.byDepartment.map((d) => [d.name || 'Unassigned', d.count]),
+                                }] : []),
+                                ...(att?.byEmployee?.length ? [{
+                                    title: 'Attendance Summary',
+                                    headers: ['Code', 'Employee', 'Present', 'Absent', 'Late', 'Leave', 'Half Day', 'OT Hours'],
+                                    rows: att.byEmployee.map((r) => [
+                                        r.employeeCode, r.employeeName, r.present, r.absent, r.late, r.leave, r.halfDay,
+                                        (r.totalOvertimeMinutes / 60).toFixed(1),
+                                    ]),
+                                }] : []),
+                            ]}
+                        />
+                    </div>
+                } />
 
             {head && (
                 <>

@@ -7,6 +7,7 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Table from '../../components/ui/Table';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useSalesByCustomer } from '../../features/reports/useReports';
 
 export default function SalesByCustomerReportPage() {
@@ -87,13 +88,34 @@ export default function SalesByCustomerReportPage() {
         <div>
             <PageHeader title="Sales by Customer" description="Customer-level performance and balances"
                 actions={
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                         <Button variant="outline" onClick={() => navigate('/reports')}>
                             <ArrowLeft size={16} className="mr-1.5" /> Back
                         </Button>
-                        <Button variant="outline" onClick={exportCsv} disabled={customers.length === 0}>
-                            <Download size={16} className="mr-1.5" /> Export CSV
-                        </Button>
+                        <ReportExportButtons
+                            title="Sales by Customer Report"
+                            subtitle={`Period: ${startDate} to ${endDate}`}
+                            filename={`sales-by-customer-${startDate}-to-${endDate}`}
+                            disabled={customers.length === 0}
+                            orientation="landscape"
+                            summary={[
+                                { label: 'Active Customers', value: customers.length },
+                                { label: 'Total Ordered', value: fmt(totals.ordered) },
+                                { label: 'Total Paid', value: fmt(totals.paid) },
+                                { label: 'Outstanding', value: fmt(totals.outstanding) },
+                            ]}
+                            sections={[
+                                {
+                                    title: 'Customer Revenue & Balances',
+                                    headers: ['#', 'Code', 'Customer Name', 'Orders', 'Total Ordered', 'Avg Order', 'Invoiced', 'Paid', 'Outstanding'],
+                                    rows: customers.map((c, idx) => [
+                                        idx + 1, c.customerCode, c.customerName, c.orderCount,
+                                        (c.totalOrdered || 0).toFixed(2), (c.avgOrderValue || 0).toFixed(2),
+                                        (c.invoiced || 0).toFixed(2), (c.paid || 0).toFixed(2), (c.outstanding || 0).toFixed(2),
+                                    ]),
+                                },
+                            ]}
+                        />
                     </div>
                 } />
 

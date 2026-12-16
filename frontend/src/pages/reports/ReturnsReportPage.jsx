@@ -9,6 +9,7 @@ import Input from '../../components/ui/Input';
 import Table from '../../components/ui/Table';
 import KpiCard from '../../components/ui/KpiCard';
 import Badge from '../../components/ui/Badge';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useReturnsSummary, useDamagesReport } from '../../features/reports/useReports';
 
 const COLORS = ['#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16', '#22c55e', '#14b8a6', '#06b6d4', '#8b5cf6'];
@@ -29,9 +30,37 @@ export default function ReturnsReportPage() {
     return (
         <div>
             <PageHeader title="Returns & Damages Reports" description="Return patterns and damage trends"
-                actions={<Button variant="outline" onClick={() => navigate('/reports')}>
-                    <ArrowLeft size={16} className="mr-1.5" /> Back
-                </Button>} />
+                actions={
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back
+                        </Button>
+                        <ReportExportButtons
+                            title="Returns & Damages Report"
+                            subtitle={`Period: ${startDate} to ${endDate}`}
+                            filename={`returns-damages-${startDate}-to-${endDate}`}
+                            disabled={!r && !d}
+                            summary={r ? [
+                                { label: 'Total Returns', value: r.summary.totalReturns || 0 },
+                                { label: 'Return Value', value: fmt(r.summary.totalValue) },
+                                { label: 'Total Refunded', value: fmt(r.summary.totalRefunded) },
+                                { label: 'Damage Value Lost', value: fmt(d?.summary?.totalValue || 0) },
+                            ] : []}
+                            sections={[
+                                ...(r?.byCustomer?.length ? [{
+                                    title: 'Top Customers by Returns',
+                                    headers: ['Code', 'Customer', 'Return Count', 'Total Value (LKR)'],
+                                    rows: r.byCustomer.map((c) => [c.customerCode, c.customerName, c.returnCount, (c.totalValue || 0).toFixed(2)]),
+                                }] : []),
+                                ...(r?.byReason?.length ? [{
+                                    title: 'Returns by Reason',
+                                    headers: ['Reason', 'Count'],
+                                    rows: r.byReason.map((x) => [x._id?.replace(/_/g, ' ') || 'Other', x.count]),
+                                }] : []),
+                            ]}
+                        />
+                    </div>
+                } />
 
             <Card className="p-4 mb-4">
                 <div className="flex gap-3">

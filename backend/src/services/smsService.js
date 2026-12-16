@@ -263,3 +263,48 @@ export const sendInvoiceSms = async ({ invoice, phone, contactName, frontendBase
         billUrl,
     };
 };
+
+/**
+ * Send SMS confirmation + bill link when a payment (or partial payment) is received
+ */
+export const sendPaymentSms = async ({ payment, invoice, customer, phone, frontendBaseUrl, req }) => {
+    const targetPhone =
+        phone ||
+        customer?.primaryContact?.phone ||
+        invoice?.customerSnapshot?.phone;
+
+    if (!targetPhone) {
+        return { success: false, skipped: true, message: 'No customer phone number' };
+    }
+
+    const config = await getSmsConfig();
+    const baseUrl = resolveFrontendBaseUrl(frontendBaseUrl, req);
+    const billUrl = invoice?._id ? `${baseUrl}/bill/${invoice._id}` : null;
+
+    const fmt = (n) =>
+        new Intl.NumberFormat('en-LK', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+        }).format(n || 0);
+
+    const lines = [
+        config.companyName || 'New Gunasinghe Hardware',
+        `Payment Receipt: ${payment.paymentNumber}`,
+        ...(invoice?.invoiceNumber ? [`Invoice: ${invoice.invoiceNumber}`] : []),
+        `Paid Now: Rs. ${fmt(payment.amount)}`,
+        ...(invoice ? [`Balance Due: Rs. ${fmt(invoice.balanceDue || 0)}`] : []),
+        ...(billUrl ? [`View Bill: ${billUrl}`] : []),
+        'Thank you for your payment!',
+    ];
+
+    const smsResult = await sendSms({
+        contact: targetPhone,
+        message: lines.join('\n'),
+        contactName: customer?.displayName || payment.partyName || 'Customer',
+    });
+
+    return {
+        ...smsResult,
+        billUrl,
+    };
+};

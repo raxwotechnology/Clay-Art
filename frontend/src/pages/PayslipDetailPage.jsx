@@ -1,10 +1,12 @@
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, Printer, FileText } from 'lucide-react';
 
 import PageHeader from '../components/ui/PageHeader';
 import Card from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import { usePayslip } from '../features/hr/useHr';
+import { useCompanySettings } from '../features/settings/useSettings';
+import { exportReportToPdf } from '../utils/reportExport';
 
 const monthNames = ['January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'];
@@ -13,6 +15,7 @@ export default function PayslipDetailPage() {
     const { payrollId, employeeId } = useParams();
     const navigate = useNavigate();
     const { data } = usePayslip(payrollId, employeeId);
+    const { data: settingsRes } = useCompanySettings();
 
     const d = data?.data;
     const fmt = (n) => new Intl.NumberFormat('en-LK', { style: 'currency', currency: 'LKR', minimumFractionDigits: 2 }).format(n || 0);
@@ -20,6 +23,47 @@ export default function PayslipDetailPage() {
     if (!d) return <div className="py-16 text-center text-gray-500">Loading...</div>;
 
     const { payslip: ps, payroll, employee } = d;
+
+    const handleDownloadPdf = () => {
+        const s = settingsRes?.data || {};
+        exportReportToPdf({
+            title: `OFFICIAL PAYSLIP — ${monthNames[payroll.periodMonth - 1]} ${payroll.periodYear}`,
+            subtitle: `${employee.firstName} ${employee.lastName} (${employee.employeeCode})`,
+            filename: `payslip-${employee.employeeCode}-${payroll.periodYear}-${payroll.periodMonth}`,
+            company: {
+                name: s.companyName || 'New Gunasinghe Hardware',
+                address: s.address || '',
+                phone: s.phone || '',
+                email: s.email || '',
+            },
+            summary: [
+                { label: 'Basic Salary', value: fmt(ps.basicSalary) },
+                { label: 'Gross Earnings', value: fmt(ps.grossEarnings) },
+                { label: 'Total Deductions', value: fmt(ps.totalDeductions) },
+                { label: 'Net Pay', value: fmt(ps.netPay) },
+            ],
+            sections: [
+                {
+                    title: 'Earnings',
+                    headers: ['Component', 'Type', 'Amount (LKR)'],
+                    rows: (ps.earnings || []).map((e) => [e.name, e.type || 'fixed', (e.amount || 0).toFixed(2)]),
+                },
+                {
+                    title: 'Deductions',
+                    headers: ['Component', 'Type', 'Amount (LKR)'],
+                    rows: (ps.deductions || []).map((ded) => [ded.name, ded.type || 'deduction', (ded.amount || 0).toFixed(2)]),
+                },
+                {
+                    title: 'Employer Statutory Contributions (Informational)',
+                    headers: ['Contribution', 'Rate', 'Amount (LKR)'],
+                    rows: [
+                        ['EPF Employer', '12%', (ps.epfEmployerContribution || 0).toFixed(2)],
+                        ['ETF Employer', '3%', (ps.etfContribution || 0).toFixed(2)],
+                    ],
+                },
+            ],
+        });
+    };
 
     return (
         <div>
@@ -31,6 +75,9 @@ export default function PayslipDetailPage() {
                         </Button>
                         <Button variant="outline" onClick={() => window.print()}>
                             <Printer size={16} className="mr-1.5" /> Print
+                        </Button>
+                        <Button variant="primary" onClick={handleDownloadPdf}>
+                            <FileText size={16} className="mr-1.5" /> Download PDF
                         </Button>
                     </div>
                 } />

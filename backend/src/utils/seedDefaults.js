@@ -177,13 +177,6 @@ export const seedDefaults = async () => {
             console.log(`✓ Seeded ${defaultCategories.length} default Categories`);
         }
 
-        // ADD THIS BLOCK:
-        const groupCount = await CustomerGroup.countDocuments();
-        if (groupCount === 0) {
-            await CustomerGroup.insertMany(defaultCustomerGroups);
-            console.log(`✓ Seeded ${defaultCustomerGroups.length} Customer Groups`);
-        }
-
         const warehouseCount = await Warehouse.countDocuments();
         if (warehouseCount === 0) {
             await Warehouse.create(defaultWarehouse);

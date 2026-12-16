@@ -234,6 +234,12 @@ export default function PublicBillPage() {
                             <span>Rs. {fmt(invoice.totalTax)}</span>
                         </div>
                     )}
+                    {invoice.otherCharges > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px', color: '#555' }}>
+                            <span>{invoice.otherChargeLabel || 'Additional Charges'}</span>
+                            <span>+Rs. {fmt(invoice.otherCharges)}</span>
+                        </div>
+                    )}
                     <div
                         style={{
                             display: 'flex',
@@ -249,6 +255,12 @@ export default function PublicBillPage() {
                         <span>Total</span>
                         <span>Rs. {fmt(invoice.grandTotal)}</span>
                     </div>
+                    {invoice.returnCreditApplied > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '4px', fontSize: '12px', color: '#c2410c' }}>
+                            <span style={{ textTransform: 'uppercase', fontSize: '10px', fontWeight: '700' }}>Return Credit</span>
+                            <span style={{ fontWeight: '700' }}>-Rs. {fmt(invoice.returnCreditApplied)}</span>
+                        </div>
+                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '6px', fontSize: '12px' }}>
                         <span style={{ textTransform: 'uppercase', color: '#555', fontSize: '10px' }}>Paid Amount</span>
                         <span style={{ fontWeight: '700' }}>Rs. {fmt(invoice.amountPaid ?? invoice.grandTotal)}</span>

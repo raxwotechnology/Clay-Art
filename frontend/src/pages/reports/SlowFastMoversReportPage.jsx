@@ -8,6 +8,7 @@ import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import Table from '../../components/ui/Table';
 import Badge from '../../components/ui/Badge';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useSlowFastMovers } from '../../features/reports/useReports';
 
 const classBadges = {
@@ -50,9 +51,35 @@ export default function SlowFastMoversReportPage() {
         <div>
             <PageHeader title="Slow & Fast Movers (ABC Analysis)"
                 description="Products classified by revenue contribution"
-                actions={<Button variant="outline" onClick={() => navigate('/reports')}>
-                    <ArrowLeft size={16} className="mr-1.5" /> Back
-                </Button>} />
+                actions={
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back
+                        </Button>
+                        <ReportExportButtons
+                            title="Slow & Fast Movers (ABC Analysis)"
+                            subtitle={`Analysis Period: Last ${days} days`}
+                            filename={`abc-movers-${days}d`}
+                            disabled={!report}
+                            summary={report ? [
+                                { label: 'Fast Movers (A)', value: report.summary.fastMovers },
+                                { label: 'Medium (B)', value: report.summary.mediumMovers },
+                                { label: 'Slow (C)', value: report.summary.slowMovers },
+                                { label: 'Dead Stock (D)', value: report.summary.deadStock },
+                            ] : []}
+                            sections={report ? [
+                                {
+                                    title: 'ABC Classification',
+                                    headers: ['Code', 'Product Name', 'Class', 'Units Sold', 'Revenue (LKR)', 'Cumulative %'],
+                                    rows: filteredItems.map((r) => [
+                                        r.productCode, r.productName, r.abcClass, r.unitsSold,
+                                        (r.revenue || 0).toFixed(2), r.cumulativePercent ? `${r.cumulativePercent}%` : '—',
+                                    ]),
+                                },
+                            ] : []}
+                        />
+                    </div>
+                } />
 
             <Card className="p-4 mb-4">
                 <div className="flex gap-3 items-end">

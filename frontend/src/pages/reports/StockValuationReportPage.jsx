@@ -9,6 +9,7 @@ import Button from '../../components/ui/Button';
 import Select from '../../components/ui/Select';
 import Table from '../../components/ui/Table';
 import Badge from '../../components/ui/Badge';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useStockValuation } from '../../features/reports/useReports';
 import { useWarehouses } from '../../features/warehouses/useWarehouses';
 
@@ -58,13 +59,32 @@ export default function StockValuationReportPage() {
         <div>
             <PageHeader title="Stock Valuation" description="Total inventory value"
                 actions={
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                         <Button variant="outline" onClick={() => navigate('/reports')}>
                             <ArrowLeft size={16} className="mr-1.5" /> Back
                         </Button>
-                        <Button variant="outline" onClick={exportCsv} disabled={!report}>
-                            <Download size={16} className="mr-1.5" /> Export CSV
-                        </Button>
+                        <ReportExportButtons
+                            title="Stock Valuation Report"
+                            subtitle={warehouseId ? (warehouses.find((w) => w._id === warehouseId)?.name || 'Selected Warehouse') : 'All Warehouses'}
+                            filename="stock-valuation"
+                            disabled={!report}
+                            orientation="landscape"
+                            summary={report ? [
+                                { label: 'Total Stock Value', value: fmt(report.summary.totalValue) },
+                                { label: 'Total Units', value: fmtNum(report.summary.totalUnits) },
+                                { label: 'Stock Items', value: report.summary.productCount },
+                            ] : []}
+                            sections={report ? [
+                                {
+                                    title: 'Inventory Valuation Details',
+                                    headers: ['Code', 'Product Name', 'Type', 'Warehouse', 'On Hand', 'Reserved', 'Available', 'Cost/Unit', 'Total Value'],
+                                    rows: (report.items || []).map((r) => [
+                                        r.productCode, r.productName, r.productType, r.warehouseName,
+                                        r.onHand, r.reserved, r.available, (r.costPerUnit || 0).toFixed(2), (r.totalValue || 0).toFixed(2),
+                                    ]),
+                                },
+                            ] : []}
+                        />
                     </div>
                 } />
 

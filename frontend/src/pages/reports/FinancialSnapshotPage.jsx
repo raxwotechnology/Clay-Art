@@ -6,6 +6,7 @@ import Card from '../../components/ui/Card';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import KpiCard from '../../components/ui/KpiCard';
+import ReportExportButtons from '../../components/reports/ReportExportButtons';
 import { useFinancialSnapshot } from '../../features/reports/useReports';
 
 export default function FinancialSnapshotPage() {
@@ -21,9 +22,39 @@ export default function FinancialSnapshotPage() {
     return (
         <div>
             <PageHeader title="Financial Snapshot" description="Revenue vs expenses, A/R + A/P"
-                actions={<Button variant="outline" onClick={() => navigate('/reports')}>
-                    <ArrowLeft size={16} className="mr-1.5" /> Back
-                </Button>} />
+                actions={
+                    <div className="flex flex-wrap gap-2">
+                        <Button variant="outline" onClick={() => navigate('/reports')}>
+                            <ArrowLeft size={16} className="mr-1.5" /> Back
+                        </Button>
+                        <ReportExportButtons
+                            title="Financial Snapshot Report"
+                            subtitle={`Period: ${startDate} to ${endDate}`}
+                            filename={`financial-snapshot-${startDate}-to-${endDate}`}
+                            disabled={!f}
+                            summary={f ? [
+                                { label: 'Revenue (Invoiced)', value: fmt(f.revenue) },
+                                { label: 'Expenses (Billed)', value: fmt(f.expenses) },
+                                { label: 'Gross Profit', value: fmt(f.grossProfit) },
+                                { label: 'Net Cash Flow', value: fmt(f.netCashFlow) },
+                            ] : []}
+                            sections={f ? [
+                                {
+                                    title: 'Accounts Receivable & Payable Aging',
+                                    headers: ['Aging Bucket', 'Receivables (LKR)', 'Payables (LKR)'],
+                                    rows: [
+                                        ['Current', (f.accountsReceivable.current || 0).toFixed(2), (f.accountsPayable.current || 0).toFixed(2)],
+                                        ['1-30 Days', (f.accountsReceivable.b1_30 || 0).toFixed(2), (f.accountsPayable.b1_30 || 0).toFixed(2)],
+                                        ['31-60 Days', (f.accountsReceivable.b31_60 || 0).toFixed(2), (f.accountsPayable.b31_60 || 0).toFixed(2)],
+                                        ['61-90 Days', (f.accountsReceivable.b61_90 || 0).toFixed(2), (f.accountsPayable.b61_90 || 0).toFixed(2)],
+                                        ['91+ Days', (f.accountsReceivable.b91_plus || 0).toFixed(2), (f.accountsPayable.b91_plus || 0).toFixed(2)],
+                                        ['Total', (f.accountsReceivable.total || 0).toFixed(2), (f.accountsPayable.total || 0).toFixed(2)],
+                                    ],
+                                },
+                            ] : []}
+                        />
+                    </div>
+                } />
 
             <Card className="p-4 mb-4 bg-amber-50 border-amber-200">
                 <p className="text-sm text-amber-900">
