@@ -115,7 +115,7 @@ export default function SupplierReturnDetailPage() {
                 <div className="p-6 space-y-4">
                     <Input label="Amount received (LKR)" required type="number" step="0.01" min="0"
                         value={actualCreditReceived} onChange={(e) => setActualCreditReceived(e.target.value)} />
-                    <Input label="Supplier's credit note #" value={creditReferenceNumber}
+                    <Input label="Supplier's credit payment #" value={creditReferenceNumber}
                         onChange={(e) => setCreditReferenceNumber(e.target.value)} />
                     <Input label="Date received" type="date" value={creditReceivedDate}
                         onChange={(e) => setCreditReceivedDate(e.target.value)} />

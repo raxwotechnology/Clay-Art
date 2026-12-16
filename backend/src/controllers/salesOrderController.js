@@ -201,7 +201,6 @@ export const createSalesOrder = asyncHandler(async (req, res) => {
                     createdBy: req.user._id,
                     session,
                 });
-
                 // Fetch models dynamically to avoid circular dependencies
                 const Payment = (await import('../models/Payment.js')).default;
                 const PosSession = (await import('../models/PosSession.js')).default;
@@ -343,77 +342,95 @@ export const createSalesOrder = asyncHandler(async (req, res) => {
                 const netPayable = +(invoice.grandTotal - creditApplied).toFixed(2);
                 const payMethod = order.paymentMethod || 'cash';
 
-                let receivingAccountId = order.bankAccountId;
-                if (!receivingAccountId) {
-                    const defaultAcc = await BankAccount.findOne({ category: 'received', isActive: true }).session(session);
-                    if (defaultAcc) receivingAccountId = defaultAcc._id;
-                }
+                // SPECIAL HANDLING FOR CREDIT PAYMENT (Customer buys on credit/loan)
+                if (payMethod === 'credit_payment') {
+                    invoice.returnCreditApplied = +creditApplied.toFixed(2);
+                    invoice.paymentMethod = 'credit_payment';
+                    invoice.paymentStatus = netPayable === 0 ? 'paid' : creditApplied > 0 ? 'partially_paid' : 'unpaid';
+                    invoice.balanceDue = netPayable;
+                    invoice.amountPaid = +creditApplied.toFixed(2);
+                    await invoice.save({ session });
 
-                if (netPayable > 0) {
-                    if (receivingAccountId) {
-                        const accDoc = await BankAccount.findById(receivingAccountId).session(session);
-                        if (accDoc) {
-                            accDoc.currentBalance = +(accDoc.currentBalance + netPayable).toFixed(2);
-                            await accDoc.save({ session });
+                    await updateCustomerBalance(order.customerId, session);
+
+                    const activeSession = await PosSession.findOne({ userId: req.user._id, status: 'open' }).session(session);
+                    if (activeSession && netPayable > 0) {
+                        activeSession.creditSales = (activeSession.creditSales || 0) + netPayable;
+                        await activeSession.save({ session });
+                    }
+                } else {
+                    let receivingAccountId = order.bankAccountId;
+                    if (!receivingAccountId) {
+                        const defaultAcc = await BankAccount.findOne({ category: 'received', isActive: true }).session(session);
+                        if (defaultAcc) receivingAccountId = defaultAcc._id;
+                    }
+
+                    if (netPayable > 0) {
+                        if (receivingAccountId) {
+                            const accDoc = await BankAccount.findById(receivingAccountId).session(session);
+                            if (accDoc) {
+                                accDoc.currentBalance = +(accDoc.currentBalance + netPayable).toFixed(2);
+                                await accDoc.save({ session });
+                            }
                         }
-                    }
 
-                    const payment = new Payment({
-                        direction: 'received',
-                        customerId: order.customerId,
-                        partyName: order.customerSnapshot.name,
-                        amount: netPayable,
-                        method: payMethod,
-                        bankAccountId: receivingAccountId,
-                        transactionReference: order.transactionReference,
-                        bankName: order.bankName,
-                        chequeNumber: order.chequeNumber,
-                        chequeDate: order.chequeDate,
-                        allocations: [{
-                            documentType: 'invoice',
-                            documentId: invoice._id,
-                            documentNumber: invoice.invoiceNumber,
+                        const payment = new Payment({
+                            direction: 'received',
+                            customerId: order.customerId,
+                            partyName: order.customerSnapshot.name,
                             amount: netPayable,
-                        }],
-                        status: 'cleared',
-                        receivedBy: req.user._id,
-                        createdBy: req.user._id,
-                    });
-                    await payment.save({ session });
-                }
-
-                // Update Invoice payment status & method details
-                invoice.returnCreditApplied = +creditApplied.toFixed(2);
-                invoice.amountPaid = invoice.grandTotal;
-                invoice.balanceDue = 0;
-                invoice.paymentStatus = 'paid';
-                invoice.fullyPaidAt = new Date();
-                invoice.paymentMethod = payMethod;
-                invoice.transactionReference = order.transactionReference;
-                invoice.bankName = order.bankName;
-                invoice.chequeNumber = order.chequeNumber;
-                invoice.chequeDate = order.chequeDate;
-                invoice.bankAccountId = receivingAccountId;
-                invoice.cashReceived = payMethod === 'cash' ? (order.cashReceived ?? netPayable) : netPayable;
-                invoice.changeReturned = payMethod === 'cash' ? (order.changeReturned || 0) : 0;
-                await invoice.save({ session });
-
-                // Recalculate customer credit balance to reflect payment
-                await updateCustomerBalance(order.customerId, session);
-
-                // Update PosSession totals with net cash/card/bank/cheque received
-                const activeSession = await PosSession.findOne({ userId: req.user._id, status: 'open' }).session(session);
-                if (activeSession && netPayable > 0) {
-                    if (payMethod === 'cash') {
-                        activeSession.cashSales = (activeSession.cashSales || 0) + netPayable;
-                    } else if (payMethod === 'card') {
-                        activeSession.cardSales = (activeSession.cardSales || 0) + netPayable;
-                    } else if (payMethod === 'bank_transfer') {
-                        activeSession.bankSales = (activeSession.bankSales || 0) + netPayable;
-                    } else if (payMethod === 'cheque') {
-                        activeSession.chequeSales = (activeSession.chequeSales || 0) + netPayable;
+                            method: payMethod,
+                            bankAccountId: receivingAccountId,
+                            transactionReference: order.transactionReference,
+                            bankName: order.bankName,
+                            chequeNumber: order.chequeNumber,
+                            chequeDate: order.chequeDate,
+                            allocations: [{
+                                documentType: 'invoice',
+                                documentId: invoice._id,
+                                documentNumber: invoice.invoiceNumber,
+                                amount: netPayable,
+                            }],
+                            status: 'cleared',
+                            receivedBy: req.user._id,
+                            createdBy: req.user._id,
+                        });
+                        await payment.save({ session });
                     }
-                    await activeSession.save({ session });
+
+                    // Update Invoice payment status & method details
+                    invoice.returnCreditApplied = +creditApplied.toFixed(2);
+                    invoice.amountPaid = invoice.grandTotal;
+                    invoice.balanceDue = 0;
+                    invoice.paymentStatus = 'paid';
+                    invoice.fullyPaidAt = new Date();
+                    invoice.paymentMethod = payMethod;
+                    invoice.transactionReference = order.transactionReference;
+                    invoice.bankName = order.bankName;
+                    invoice.chequeNumber = order.chequeNumber;
+                    invoice.chequeDate = order.chequeDate;
+                    invoice.bankAccountId = receivingAccountId;
+                    invoice.cashReceived = payMethod === 'cash' ? (order.cashReceived ?? netPayable) : netPayable;
+                    invoice.changeReturned = payMethod === 'cash' ? (order.changeReturned || 0) : 0;
+                    await invoice.save({ session });
+
+                    // Recalculate customer credit balance to reflect payment
+                    await updateCustomerBalance(order.customerId, session);
+
+                    // Update PosSession totals with net cash/card/bank/cheque received
+                    const activeSession = await PosSession.findOne({ userId: req.user._id, status: 'open' }).session(session);
+                    if (activeSession && netPayable > 0) {
+                        if (payMethod === 'cash') {
+                            activeSession.cashSales = (activeSession.cashSales || 0) + netPayable;
+                        } else if (payMethod === 'card') {
+                            activeSession.cardSales = (activeSession.cardSales || 0) + netPayable;
+                        } else if (payMethod === 'bank_transfer') {
+                            activeSession.bankSales = (activeSession.bankSales || 0) + netPayable;
+                        } else if (payMethod === 'cheque') {
+                            activeSession.chequeSales = (activeSession.chequeSales || 0) + netPayable;
+                        }
+                        await activeSession.save({ session });
+                    }
                 }
             }
         });

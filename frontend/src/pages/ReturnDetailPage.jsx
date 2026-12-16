@@ -123,7 +123,7 @@ export default function ReturnDetailPage() {
                         )}
                         {ret.status === 'processed' && !ret.creditNoteId && (
                             <Button variant="primary" onClick={() => setActionDialog('creditNote')}>
-                                <FileText size={16} className="mr-1.5" /> Issue Credit Note
+                                <FileText size={16} className="mr-1.5" /> Issue Credit Payment
                             </Button>
                         )}
                     </div>
@@ -196,7 +196,7 @@ export default function ReturnDetailPage() {
 
                     {ret.creditNoteId && (
                         <Card className="p-6 bg-green-50 border-green-200">
-                            <h3 className="text-sm font-semibold text-green-800">Credit Note Issued</h3>
+                            <h3 className="text-sm font-semibold text-green-800">Credit Payment Issued</h3>
                             <p className="text-sm mt-1">
                                 <button onClick={() => navigate(`/credit-notes/${ret.creditNoteId._id}`)}
                                     className="text-green-700 underline">
@@ -233,8 +233,8 @@ export default function ReturnDetailPage() {
 
             <ConfirmDialog
                 isOpen={actionDialog === 'creditNote'} onClose={() => setActionDialog(null)}
-                onConfirm={handleIssueCreditNote} title="Issue Credit Note"
-                message={`Issue a credit note for ${fmt(ret.netRefundAmount)}? This closes the return.`}
+                onConfirm={handleIssueCreditNote} title="Issue Credit Payment"
+                message={`Issue a credit payment for ${fmt(ret.netRefundAmount)}? This closes the return.`}
                 loading={actions.issueCreditNote.isPending} />
 
             <Modal isOpen={isReceiveOpen} onClose={() => setIsReceiveOpen(false)} title="Receive Returned Goods" size="md">

@@ -303,7 +303,7 @@ export const processReturn = asyncHandler(async (req, res) => {
 
 /**
  * PATCH /api/customer-returns/:id/issue-credit-note
- * Issue a credit note for the refund amount
+ * Issue a credit payment for the refund amount
  */
 export const issueCreditNote = asyncHandler(async (req, res) => {
     const ret = await CustomerReturn.findById(req.params.id);
@@ -312,7 +312,7 @@ export const issueCreditNote = asyncHandler(async (req, res) => {
         res.status(400); throw new Error('Return must be processed first');
     }
     if (ret.creditNoteId) {
-        res.status(400); throw new Error('Credit note already issued for this return');
+        res.status(400); throw new Error('Credit payment already issued for this return');
     }
 
     const customer = await Customer.findById(ret.customerId);
@@ -325,7 +325,7 @@ export const issueCreditNote = asyncHandler(async (req, res) => {
         },
         amount: ret.netRefundAmount,
         reason: 'return',
-        description: `Credit note for return ${ret.rmaNumber}`,
+        description: `Credit payment for return ${ret.rmaNumber}`,
         customerReturnId: ret._id,
         createdBy: req.user._id,
     });
@@ -344,7 +344,7 @@ export const issueCreditNote = asyncHandler(async (req, res) => {
 
 /**
  * PATCH /api/customer-returns/:id/complete
- * Mark complete (for cases without credit note, e.g., cash refund handled separately)
+ * Mark complete (for cases without credit payment, e.g., cash refund handled separately)
  */
 export const completeReturn = asyncHandler(async (req, res) => {
     const ret = await CustomerReturn.findById(req.params.id);

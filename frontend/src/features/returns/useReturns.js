@@ -21,15 +21,19 @@ export const useReturnActions = () => {
         reject: useMutation({ mutationFn: ({ id, reason }) => returnsApi.reject(id, reason), onSuccess: success(qc, ['returns', 'return'], 'Rejected'), onError }),
         receive: useMutation({ mutationFn: ({ id, data }) => returnsApi.receive(id, data), onSuccess: success(qc, ['returns', 'return'], 'Received'), onError }),
         process: useMutation({ mutationFn: ({ id, data }) => returnsApi.process(id, data), onSuccess: success(qc, ['returns', 'return', 'stock', 'damages', 'repairs'], 'Processed'), onError }),
-        issueCreditNote: useMutation({ mutationFn: returnsApi.issueCreditNote, onSuccess: success(qc, ['returns', 'return', 'creditNotes', 'customers'], 'Credit note issued'), onError }),
+        issueCreditNote: useMutation({ mutationFn: returnsApi.issueCreditNote, onSuccess: success(qc, ['returns', 'return', 'creditNotes', 'customers'], 'Credit payment issued'), onError }),
         complete: useMutation({ mutationFn: returnsApi.complete, onSuccess: success(qc, ['returns', 'return'], 'Completed'), onError }),
     };
 };
 
-// Credit Notes
+// Credit Payments
 export const useCreditNotes = (filters = {}) => useQuery({ queryKey: ['creditNotes', filters], queryFn: () => creditNotesApi.list(filters) });
 export const useCreditNote = (id) => useQuery({ queryKey: ['creditNote', id], queryFn: () => creditNotesApi.getById(id), enabled: !!id });
 export const useApplyCreditNote = () => { const qc = useQueryClient(); return useMutation({ mutationFn: ({ id, data }) => creditNotesApi.apply(id, data), onSuccess: success(qc, ['creditNotes', 'creditNote', 'invoices', 'customers'], 'Credit applied'), onError }); };
+
+// Credit Sales (Naya Potha)
+export const useCreditSales = (filters = {}) => useQuery({ queryKey: ['creditSales', filters], queryFn: () => creditNotesApi.getCreditSales(filters) });
+export const useRecordCreditSalePayment = () => { const qc = useQueryClient(); return useMutation({ mutationFn: ({ invoiceId, data }) => creditNotesApi.recordPayment(invoiceId, data), onSuccess: success(qc, ['creditSales', 'invoices', 'customers'], 'Payment recorded'), onError }); };
 
 // Damages
 export const useDamages = (filters = {}) => useQuery({ queryKey: ['damages', filters], queryFn: () => damagesApi.list(filters), placeholderData: (prev) => prev });

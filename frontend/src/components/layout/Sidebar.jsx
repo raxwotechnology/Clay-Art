@@ -83,7 +83,7 @@ const menuItems = [
             { label: 'Expenses', path: '/expenses' },
             { label: 'Fund Transfers', path: '/fund-transfers' },
             { label: 'Cheque Registry', path: '/cheques' },
-            { label: 'Credit Notes', path: '/credit-notes' },
+            { label: 'Credit Payments', path: '/credit-notes' },
         ],
     },
     {

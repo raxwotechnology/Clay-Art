@@ -7,7 +7,14 @@ export const validate = (schema) => (req, res, next) => {
     } catch (error) {
         const messages = error.errors?.map(e => `${e.path.join('.')}: ${e.message}`).join(', ')
             || 'Validation failed';
-        res.status(400);
-        next(new Error(messages));
+        res.status(400).json({
+            success: false,
+            message: messages,
+            errors: error.errors?.map(e => ({
+                path: e.path.join('.'),
+                message: e.message,
+                code: e.code
+            }))
+        });
     }
 };
